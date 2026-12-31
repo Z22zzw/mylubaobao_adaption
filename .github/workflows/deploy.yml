@@ -84,7 +84,7 @@ jobs:
           ls -lh mylubaobao-images.tar.gz
 
       - name: Deploy to HK VPS via SSH (tar -> docker load -> compose up)
-        if: ${{ !inputs.skip_deploy && secrets.HK_VPS_HOST != '' && secrets.HK_VPS_USER != '' && secrets.HK_VPS_SSH_KEY != '' }}
+        if: ${{ !inputs.skip_deploy }}
         env:
           VPS_HOST: ${{ secrets.HK_VPS_HOST }}
           VPS_PORT: ${{ secrets.HK_VPS_PORT || '22' }}
@@ -92,6 +92,7 @@ jobs:
           VPS_SSH_KEY: ${{ secrets.HK_VPS_SSH_KEY }}
           VPS_DIR: ${{ vars.HK_VPS_DEPLOY_DIR || '/opt/mylubaobao' }}
         run: |
+          if [ -z "$VPS_HOST" ] || [ -z "$VPS_USER" ] || [ -z "$VPS_SSH_KEY" ]; then echo 'HK VPS secrets not set, skipping deploy'; exit 0; fi
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
