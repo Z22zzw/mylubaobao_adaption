@@ -5,10 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta http-equiv="Content-Security-Policy" content="img-src 'self' blob: data:; media-src 'self' blob: data:" />
     <title>mylubaobao</title>
-    <link rel="stylesheet" href="/fonts/fonts.css" />
+    <!-- 字体表约 105KB，异步加载不阻塞首屏渲染；内部所有 @font-face 已启用 font-display: swap -->
+    <link rel="stylesheet" href="/fonts/fonts.css" media="print" onload="this.media='all'" />
+    <noscript><link rel="stylesheet" href="/fonts/fonts.css" /></noscript>
+    <style>
+      html,body{margin:0;background:#f4f5f7;color:#1d2129;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",sans-serif}
+      .boot-shell{display:grid;place-items:center;min-height:100dvh;padding:24px;box-sizing:border-box}
+      .boot-card{display:flex;align-items:center;gap:12px;padding:12px 18px;border-radius:12px;background:#fff;border:1px solid #e5e7eb;font-size:14px;color:#4e5969;box-shadow:0 1px 2px rgba(16,24,40,.06)}
+      .boot-dot{width:14px;height:14px;border-radius:50%;border:2px solid #c7dbff;border-top-color:#2563eb;animation:boot-spin .8s linear infinite}
+      @keyframes boot-spin{to{transform:rotate(360deg)}}
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot-shell" role="status" aria-live="polite">
+        <div class="boot-card"><span class="boot-dot" aria-hidden="true"></span><span>正在加载…</span></div>
+      </div>
+    </div>
     <script type="module" src="/src/app/main.tsx"></script>
   </body>
 </html>

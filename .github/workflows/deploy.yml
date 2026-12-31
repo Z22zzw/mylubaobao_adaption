@@ -41,6 +41,19 @@ jobs:
           npm ci
           npm run typecheck
           npm run build
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const html = fs.readFileSync("dist/index.html", "utf8");
+            const refs = [...html.matchAll(/(?:src|href)="((?:https?:\/\/[^"/]+)?\/(?:assets|fonts)\/[^"]+)"/g)]
+              .map(m => m[1].replace(/^https?:\/\/[^/]+/, ""));
+            if (refs.length === 0) throw new Error("No static asset references found in dist/index.html");
+            for (const ref of refs) {
+              const file = path.join("dist", ref);
+              if (!fs.existsSync(file)) throw new Error(`Missing built asset: ${file}`);
+            }
+            console.log("Verified dist/index.html asset refs:", refs);
+          '
 
       - name: Upload static assets to Qiniu Kodo (optional)
         if: ${{ !inputs.skip_qiniu && vars.QINIU_BUCKET != '' }}
