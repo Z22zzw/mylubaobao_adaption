@@ -21,7 +21,7 @@ function clearResume() {
   try { window.localStorage.removeItem(resumeKey); } catch { /* 忽略 */ }
 }
 
-/** 退出登录时清掉本机保存的讲台设备令牌，下次进入需重新配对或登录主讲人账号。 */
+/** 退出登录时清掉本机保存的讲台设备令牌，下次进入需重新配对。 */
 export function clearSavedStageToken() {
   clearResume();
 }
@@ -42,12 +42,12 @@ export function queryPairCode() {
 }
 
 /**
- * 主讲人入口：输入控台「配对讲台」生成的 6 位配对码进入讲台。
+ * 讲台入口（唯一方式：配对码）：输入控台「配对讲台」生成的 6 位配对码进入讲台。
  * 用配对链接打开（/?pair=XXXXXX#/stage）会直接兑换；本机已保存讲台设备令牌时先自动续连，
  * 跨场次也无需再次输入配对码；换码、撤销或退出讲台后令牌失效，才显示配对码表单。
  */
-export function StagePairing({ notice = '', onBack, onSwitchAccount, onEntered }: {
-  notice?: string; onBack?: () => void; onSwitchAccount?: () => void; onEntered?: () => void | Promise<void>;
+export function StagePairing({ notice = '', onBack, onEntered }: {
+  notice?: string; onBack?: () => void; onEntered?: () => void | Promise<void>;
 }) {
   const initial = queryPairCode();
   const [code, setCode] = useState(initial);
@@ -172,11 +172,8 @@ export function StagePairing({ notice = '', onBack, onSwitchAccount, onEntered }
             {busy && !done && <span className="admin-login-spinner" aria-hidden="true" />}
             {done ? '已进入' : busy ? '正在验证…' : '进入讲台'}
           </button>
-          {onSwitchAccount && (
-            <button type="button" className="admin-login-switch" onClick={onSwitchAccount}>使用主讲人账号登录</button>
-          )}
         </div>
-        <p className="auth-foot">配对码只开放讲台放映，不能进入控台、档案库与设置。本机配对一次后自动记住，换场或重开直接进入；换码、撤销配对或退出登录后失效。</p>
+        <p className="auth-foot">讲台仅限配对码进入，配对码只开放讲台放映，不能进入控台、档案库与设置。本机配对一次后自动记住，换场或重开直接进入；换码、撤销配对或退出登录后失效。</p>
       </form>
     </EntryShell>
   );

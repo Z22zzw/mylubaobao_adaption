@@ -554,9 +554,6 @@ function AdminEditor({ inspectorWidth, onInspectorWidthChange, session, snapshot
             <div className="admin-monitor-actions">
               <Button className="ghost console-pair" icon="link" aria-haspopup="dialog"
                 onClick={() => setPairingOpen(true)}>{pairingActive ? '讲台已配对' : '配对讲台'}</Button>
-              <a className="admin-monitor-link" href="#/stage" target="_blank" rel="noopener">
-                <Icon name="screen" /><span>打开讲台</span><span aria-hidden="true">↗</span>
-              </a>
             </div>
           </div>
           <div className="meeting-stage">

@@ -91,24 +91,26 @@ test('登录入口：首屏先选身份，配对链接直达讲台，管理人�
   assert.match(main, /useState<EntryMode>\(\(\) => \(queryPairCode\(\)\.length === 6 \? 'stage' : 'choose'\)\)/,
     '默认身份选择，带合法 pair 参数时直达讲台');
   assert.match(main, /setEntry\(id === 'staff' \? 'admin' : 'stage'\)/, '管理人员进账号登录，主讲人进配对码页');
-  assert.match(main, /if \(queryPairCode\(\)\.length === 6\) \{[\s\S]*?<StagePairing[\s\S]*?onBack=\{backToChoose\}[\s\S]*?onSwitchAccount=\{useSpeakerAccount\}/,
+  assert.match(main, /if \(queryPairCode\(\)\.length === 6\) \{[\s\S]*?<StagePairing[\s\S]*?onBack=\{backToChoose\}/,
     '配对链接优先于已登录会话兑换讲台');
+  assert.ok(!main.includes('onSwitchAccount') && !pairing.includes('onSwitchAccount'), '讲台入口只留配对码，不再提供主讲人账号登录');
   assert.match(main, /useState\(false\)/, '本次进入默认未选定身份，已登录也必须先经过身份选择');
   assert.match(main, /if \(session\.authenticated && entered\) \{\s*return <App role=/,
     '身份选择只在本次已选身份后进入应用，Cookie 有效也不再自动跳过');
-  assert.match(main, /const chooseIdentity = \(id: 'staff' \| 'speaker' \| 'student'\) => \{[\s\S]*?role === 'admin' \|\| role === 'staff'[\s\S]*?role === 'stage' \|\| role === 'speaker'/,
+  assert.match(main, /const chooseIdentity = \(id: 'staff' \| 'speaker' \| 'student'\) => \{[\s\S]*?role === 'admin' \|\| role === 'staff'[\s\S]*?role === 'stage'\) \{ setEntry\('choose'\)/,
     '身份匹配已有会话直接进入，不匹配则显示对应登录 / 配对码页');
   assert.match(main, /url\.searchParams\.delete\('pair'\)/, '离开配对码页时清掉地址里的配对码');
 });
 
 test('登录页与配对码页可返回身份选择，云端与本地统一为首次设密 + 身份选择', () => {
-  assert.match(login, /onBack\?: \(\) => void; backLabel\?: string; variant\?: 'account' \| 'speaker'/);
+  assert.match(login, /onBack\?: \(\) => void; backLabel\?: string;/);
+  assert.ok(!login.includes("variant === 'speaker'") && !login.includes('主讲人登录'), '登录页不再提供主讲人账号入口');
   assert.match(login, /admin-login-back[\s\S]*?\{backLabel\}/);
   assert.ok(!login.includes('onSwitchToCode'), '旧的登录页切换入口已由身份选择取代');
   assert.ok(!login.includes('匹配码'), '文案统一为配对码');
   assert.match(pairing, /export function queryPairCode/);
-  assert.match(pairing, /onBack\?: \(\) => void; onSwitchAccount\?: \(\) => void/);
-  assert.match(pairing, /onSwitchAccount[\s\S]*?使用主讲人账号登录/);
+  assert.match(pairing, /onBack\?: \(\) => void; onEntered\?: \(\) => void \| Promise<void>/);
+  assert.ok(!pairing.includes('使用主讲人账号登录'), '配对码页不再提供主讲人账号登录');
   assert.match(pairing, /onBack && <button[^>]*className="admin-login-back"[^>]*onClick=\{onBack\}>返回身份选择<\/button>/);
   assert.ok(!pairing.includes('匹配码') && !pairing.includes('匹配讲台'), '文案统一为配对码 / 配对讲台');
   assert.match(main, /if \(!session\.initialized\) return <AdminLogin session=\{session\} onSuccess=\{enterAfterLogin\} \/>;/,
@@ -129,6 +131,6 @@ test('讲台配对：本机保存设备令牌，再次进入先自动续连，�
   assert.match(pairing, /export function clearSavedStageToken\(\)/, '退出登录可清掉本机设备令牌');
   const app = readFileSync(new URL('../../app/app.tsx', import.meta.url), 'utf8');
   assert.match(app, /clearSavedStageToken\(\)/, '讲台退出登录清除本机记住的设备令牌');
-  assert.match(app, /onLogout=\{stageOnly \? \(\) => void logout\(\) : undefined\}/, '配对讲台与主讲人都可退出讲台');
+  assert.match(app, /onLogout=\{stageOnly \? \(\) => void logout\(\) : undefined\}/, '配对讲台可退出讲台');
   assert.ok(!pairing.includes('匹配码') && !pairing.includes('匹配讲台'), '文案统一为配对码 / 配对讲台');
 });

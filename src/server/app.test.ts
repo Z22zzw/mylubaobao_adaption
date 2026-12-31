@@ -1422,17 +1422,6 @@ test('讲台配对：6 位码换取仅讲台会话，设备授权跨场次有效
   const adminToken = /mylubaobao_access=([a-f0-9]{64})/.exec(String(setup.headers['set-cookie']))?.[1];
   assert.ok(adminToken);
   const admin = { cookie: `mylubaobao_access=${adminToken}` };
-  // 主讲人账号登录：验证配对/续连不会清掉同浏览器的主讲人会话。
-  const speakerAccount = await app.inject({ method: 'POST', url: '/api/staff-accounts', headers: admin, payload: {
-    name: '主讲李老师', username: 'stage-speaker', password: 'speaker-pass-1', role: 'speaker',
-  } });
-  assert.equal(speakerAccount.statusCode, 201, speakerAccount.body);
-  const speakerLogin = await app.inject({ method: 'POST', url: '/api/auth/login', payload: {
-    username: 'stage-speaker', password: 'speaker-pass-1',
-  } });
-  assert.equal(speakerLogin.statusCode, 200, speakerLogin.body);
-  const speakerStaffToken = /mylubaobao_staff=([A-Za-z0-9_-]+)/.exec(String(speakerLogin.headers['set-cookie']))?.[1];
-  assert.ok(speakerStaffToken);
   const stageHeaders = (response: { headers: Record<string, unknown> }) => {
     const raw = String(response.headers['set-cookie']);
     assert.match(raw, /mylubaobao_stage=[A-Za-z0-9_-]{20,64}/);
@@ -1462,33 +1451,25 @@ test('讲台配对：6 位码换取仅讲台会话，设备授权跨场次有效
   assert.equal(wrong.json().code, 'PAIRING_INVALID');
   assert.equal((await app.inject({ method: 'POST', url: '/api/stage/pair', payload: { code: '000000' } })).statusCode, 401);
 
-  // 同一浏览器已登录主讲人账号时，配对保留同浏览器的主讲人账号会话（同一讲台端）
-  const speakerPaired = await app.inject({ method: 'POST', url: '/api/stage/pair',
-    headers: { cookie: `mylubaobao_staff=${speakerStaffToken}` }, payload: { code } });
-  assert.equal(speakerPaired.statusCode, 200, speakerPaired.body);
-  const speakerPairedCookies = String(speakerPaired.headers['set-cookie']);
-  assert.match(speakerPairedCookies, /mylubaobao_stage=/);
-  assert.match(speakerPairedCookies, /mylubaobao_access=;/, '配对清管理员会话');
-  assert.ok(!speakerPairedCookies.includes('mylubaobao_staff=;'), '同浏览器主讲人账号会话保留');
-  const speakerStageToken = /mylubaobao_stage=([A-Za-z0-9_-]+)/.exec(speakerPairedCookies)?.[1];
-  const speakerBoth = await app.inject({ url: '/api/auth/session',
-    headers: { cookie: `mylubaobao_stage=${speakerStageToken}; mylubaobao_staff=${speakerStaffToken}` } });
-  assert.equal(speakerBoth.json().role, 'speaker', '主讲人账号配对应保留原账号身份');
+  // 第一台设备用同一配对码进入讲台（大小写与空格不敏感），配对成功只留讲台会话。
+  const firstPaired = await app.inject({ method: 'POST', url: '/api/stage/pair', payload: { code: ' ' + code.toLowerCase() + ' ' } });
+  assert.equal(firstPaired.statusCode, 200, firstPaired.body);
+  const firstStage = { cookie: `mylubaobao_stage=${(firstPaired.json() as { token: string }).token}` };
+  const firstResumeToken = (firstPaired.json() as { token: string }).token;
+  assert.equal((await app.inject({ url: '/api/meetings/current', headers: firstStage })).statusCode, 200);
 
-  // 另一台设备用同一配对码配对（大小写与空格不敏感）：讲台同一时刻只允许一个，新配对顶替旧讲台；
-  // 旧讲台设备、旧续连令牌与异地主讲人账号会话立即失效。
-  const paired = await app.inject({ method: 'POST', url: '/api/stage/pair', payload: { code: ' ' + code.toLowerCase() + ' ' } });
+  // 另一台设备用同一配对码配对：讲台同一时刻只允许一个，新配对顶替旧讲台；
+  // 旧讲台设备与旧续连令牌立即失效。
+  const paired = await app.inject({ method: 'POST', url: '/api/stage/pair', payload: { code } });
   assert.equal(paired.statusCode, 200, paired.body);
   const stage = stageHeaders(paired);
   // 配对成功随响应返回一次续连令牌：Cookie 闪退丢失或换场后凭它免配对码恢复讲台会话
   const resumeToken = (paired.json() as { token: string }).token;
   assert.match(resumeToken, /^[A-Za-z0-9_-]{20,64}$/, '配对响应返回续连令牌');
-  assert.equal((await app.inject({ url: '/api/meetings/current', headers: { cookie: `mylubaobao_stage=${speakerStageToken}` } })).statusCode, 401,
+  assert.equal((await app.inject({ url: '/api/meetings/current', headers: firstStage })).statusCode, 401,
     '新配对让旧讲台设备失效');
-  assert.equal((await app.inject({ method: 'POST', url: '/api/stage/resume', payload: { token: (speakerPaired.json() as { token: string }).token } })).statusCode, 401,
+  assert.equal((await app.inject({ method: 'POST', url: '/api/stage/resume', payload: { token: firstResumeToken } })).statusCode, 401,
     '新配对让旧讲台续连令牌失效');
-  assert.equal((await app.inject({ url: '/api/stage/pairing', headers: { cookie: `mylubaobao_staff=${speakerStaffToken}` } })).statusCode, 401,
-    '新配对让异地主讲人账号会话失效');
   const resumed = await app.inject({ method: 'POST', url: '/api/stage/resume', payload: { token: resumeToken } });
   assert.equal(resumed.statusCode, 200, resumed.body);
   const resumedCookies = String(resumed.headers['set-cookie']);
@@ -1536,7 +1517,7 @@ test('讲台配对：6 位码换取仅讲台会话，设备授权跨场次有效
   assert.equal(adminTakeover.json().code, 'STAGE_CAPTURE_ONLY');
   assert.equal((await app.inject({ url: '/api/meetings/' + meeting.id + '/recording', headers: admin })).statusCode, 200,
     '管理员仍可只读观察录音状态');
-  // 管理员同机打开讲台页：领取采音令牌后放行；讲台配对会话与主讲人本身即讲台端凭据。
+  // 讲台端采音凭据：讲台配对会话直接放行；管理员会话仅在讲台页领取采音令牌后放行（控台本身不可直接写）。
   const tokenResponse = await app.inject({ method: 'POST', url: '/api/stage/capture-token', headers: admin });
   assert.equal(tokenResponse.statusCode, 200, tokenResponse.body);
   const captureToken = tokenResponse.json().token as string;
@@ -1625,7 +1606,7 @@ test('讲台配对：6 位码换取仅讲台会话，设备授权跨场次有效
     '退出讲台后设备令牌失效');
 });
 
-test('常驻人员：教务组只进档案库、主讲人只进讲台，管理员管理账号并即时撤销', async t => {
+test('常驻人员：教务组只进档案库，管理员管理账号并即时撤销；人员账号只设教务组（讲台仅限配对码）', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'mylubaobao-staff-'));
   const app = createApp({
     databasePath: join(directory, 'app.sqlite'),
@@ -1675,15 +1656,15 @@ test('常驻人员：教务组只进档案库、主讲人只进讲台，管理�
   assert.equal(teacherCreated.body.includes('teacher-pass-1'), false);
   assert.equal(teacherCreated.body.includes('password_hash'), false);
   assert.equal((await app.inject({ method: 'POST', url: '/api/staff-accounts', headers: admin, payload: {
-    name: '李老师', username: 'teacher', password: 'teacher-pass-2', role: 'speaker',
+    name: '李老师', username: 'teacher', password: 'teacher-pass-2', role: 'staff',
   } })).statusCode, 409);
   const speakerCreated = await app.inject({ method: 'POST', url: '/api/staff-accounts', headers: admin, payload: {
     name: '主讲李老师', username: 'speaker', password: 'speaker-pass-1', role: 'speaker',
   } });
-  assert.equal(speakerCreated.statusCode, 201, speakerCreated.body);
-  const speaker = speakerCreated.json() as { id: string };
+  assert.equal(speakerCreated.statusCode, 400, '人员账号只支持教务组，讲台仅限配对码');
+  assert.equal(speakerCreated.json().code, 'INVALID_STAFF_ROLE');
   assert.deepEqual((await app.inject({ url: '/api/staff-accounts', headers: admin })).json<Array<{ username: string }>>()
-    .map(item => item.username), ['teacher', 'speaker']);
+    .map(item => item.username), ['teacher']);
 
   // 教务组登录：直接获得教务组角色，只能访问档案库接口
   assert.equal((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'teacher', password: 'wrong-pass' } })).statusCode, 401);
@@ -1723,7 +1704,7 @@ test('常驻人员：教务组只进档案库、主讲人只进讲台，管理�
     await app.inject({ method: 'POST', url: '/api/meetings/' + meeting.id + '/minutes/retry', headers: staff }),
     await app.inject({ url: '/api/settings/captions', headers: staff }),
     await app.inject({ url: '/api/meetings/' + meeting.id + '/interaction/display', headers: staff }),
-    await app.inject({ method: 'PATCH', url: '/api/staff-accounts/' + speaker.id, headers: staff, payload: { enabled: false } }),
+    await app.inject({ method: 'PATCH', url: '/api/staff-accounts/' + teacher.id, headers: staff, payload: { enabled: false } }),
     await app.inject({ method: 'DELETE', url: '/api/assignments/a1', headers: staff }),
     await app.inject({ method: 'DELETE', url: '/api/students/s1/learner/m1', headers: staff }),
   ];
@@ -1747,56 +1728,32 @@ test('常驻人员：教务组只进档案库、主讲人只进讲台，管理�
   assert.match(String(staffLogout.headers['set-cookie']), /mylubaobao_staff=;.*Max-Age=0/);
   assert.equal((await app.inject({ url: '/api/students', headers: staffNew })).statusCode, 401);
 
-  // 主讲人登录：只放行讲台放映接口，会话带 role=speaker 与 stageOnly
-  const speakerLogin = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'speaker', password: 'speaker-pass-1' } });
-  assert.equal(speakerLogin.statusCode, 200, speakerLogin.body);
-  const speakerCookie = tokenFrom(speakerLogin, 'mylubaobao_staff');
-  assert.deepEqual((await app.inject({ url: '/api/auth/session', headers: speakerCookie })).json(),
-    { authenticated: true, initialized: true, cloudMode: false, stageOnly: true, role: 'speaker', name: '主讲李老师' });
-  assert.equal((await app.inject({ url: '/api/meetings/current', headers: speakerCookie })).statusCode, 200);
-  assert.equal((await app.inject({ url: '/api/settings/preferences', headers: speakerCookie })).statusCode, 200);
-  const speakerDenied = [
-    await app.inject({ url: '/api/students', headers: speakerCookie }),
-    await app.inject({ url: '/api/meetings', headers: speakerCookie }),
-    await app.inject({ url: '/api/staff-accounts', headers: speakerCookie }),
-    await app.inject({ method: 'POST', url: '/api/meetings/' + meeting.id + '/commands', headers: speakerCookie,
-      payload: { requestId: randomUUID(), expectedRevision: meeting.revision, action: 'start' } }),
-    await app.inject({ method: 'POST', url: '/api/stage/pairing', headers: speakerCookie }),
-  ];
-  for (const response of speakerDenied) {
-    assert.equal(response.statusCode, 403);
-    assert.equal(response.json().code, 'ROLE_FORBIDDEN');
-  }
-
-  // 停用主讲人：旧会话立即失效；重新启用后旧令牌仍无效，必须重新登录
-  const disabled = await app.inject({ method: 'PATCH', url: '/api/staff-accounts/' + speaker.id, headers: admin, payload: { enabled: false } });
+  // 停用教务组账号：旧会话立即失效，不能再用密码登录；重新启用后旧令牌仍无效，必须重新登录。
+  const disabled = await app.inject({ method: 'PATCH', url: '/api/staff-accounts/' + teacher.id, headers: admin, payload: { enabled: false } });
   assert.equal(disabled.statusCode, 200, disabled.body);
   assert.equal(disabled.json().enabled, false);
-  assert.equal((await app.inject({ url: '/api/auth/session', headers: speakerCookie })).json().authenticated, false);
-  assert.equal((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'speaker', password: 'speaker-pass-1' } })).statusCode, 401);
-  assert.equal((await app.inject({ method: 'PATCH', url: '/api/staff-accounts/' + speaker.id, headers: admin, payload: { enabled: true } })).statusCode, 200);
-  assert.equal((await app.inject({ url: '/api/meetings/current', headers: speakerCookie })).statusCode, 401);
-
-  // 重置密码：旧密码失效、新密码可登录；删除账号后无法再登录
-  const speakerLogin2 = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'speaker', password: 'speaker-pass-1' } });
-  const speakerCookie2 = tokenFrom(speakerLogin2, 'mylubaobao_staff');
-  const reset = await app.inject({ method: 'PATCH', url: '/api/staff-accounts/' + speaker.id, headers: admin, payload: { password: 'speaker-pass-2' } });
+  assert.equal((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'teacher', password: 'teacher-pass-1' } })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'PATCH', url: '/api/staff-accounts/' + teacher.id, headers: admin, payload: { enabled: true } })).statusCode, 200);
+  // 重置密码：旧密码失效、新密码可登录；删除账号后无法再登录。
+  const teacherLogin = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'teacher', password: 'teacher-pass-1' } });
+  assert.equal(teacherLogin.statusCode, 200, teacherLogin.body);
+  const teacherCookie = tokenFrom(teacherLogin, 'mylubaobao_staff');
+  const reset = await app.inject({ method: 'PATCH', url: '/api/staff-accounts/' + teacher.id, headers: admin, payload: { password: 'teacher-pass-2' } });
   assert.equal(reset.statusCode, 200, reset.body);
-  assert.equal((await app.inject({ url: '/api/meetings/current', headers: speakerCookie2 })).statusCode, 401);
-  assert.equal((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'speaker', password: 'speaker-pass-1' } })).statusCode, 401);
-  const speakerLogin3 = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'speaker', password: 'speaker-pass-2' } });
-  assert.equal(speakerLogin3.statusCode, 200, speakerLogin3.body);
-  const speakerCookie3 = tokenFrom(speakerLogin3, 'mylubaobao_staff');
-  assert.equal((await app.inject({ method: 'PATCH', url: '/api/staff-accounts/' + speaker.id, headers: admin, payload: { role: 'staff' } })).statusCode, 400);
-  const removed = await app.inject({ method: 'DELETE', url: '/api/staff-accounts/' + speaker.id, headers: admin });
+  assert.equal((await app.inject({ url: '/api/students', headers: teacherCookie })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'teacher', password: 'teacher-pass-1' } })).statusCode, 401);
+  const teacherLogin2 = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'teacher', password: 'teacher-pass-2' } });
+  assert.equal(teacherLogin2.statusCode, 200, teacherLogin2.body);
+  const teacherCookie2 = tokenFrom(teacherLogin2, 'mylubaobao_staff');
+  assert.equal((await app.inject({ method: 'PATCH', url: '/api/staff-accounts/' + teacher.id, headers: admin, payload: { role: 'speaker' } })).statusCode, 400);
+  const removed = await app.inject({ method: 'DELETE', url: '/api/staff-accounts/' + teacher.id, headers: admin });
   assert.equal(removed.statusCode, 204);
-  assert.equal((await app.inject({ url: '/api/meetings/current', headers: speakerCookie3 })).statusCode, 401);
-  assert.equal((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'speaker', password: 'speaker-pass-2' } })).statusCode, 401);
-  assert.deepEqual((await app.inject({ url: '/api/staff-accounts', headers: admin })).json<Array<{ username: string }>>()
-    .map(item => item.username), ['teacher']);
+  assert.equal((await app.inject({ url: '/api/students', headers: teacherCookie2 })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'teacher', password: 'teacher-pass-2' } })).statusCode, 401);
+  assert.deepEqual((await app.inject({ url: '/api/staff-accounts', headers: admin })).json<Array<{ username: string }>>(), []);
 });
 
-test('讲台只允许开启一个：单窗口租约后认领生效，管理员/主讲人进入讲台让已配对设备失效', async t => {
+test('讲台只允许开启一个：仅配对会话可认领讲台（管理员被拒），单窗口租约后认领生效，新配对顶替旧设备', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'mylubaobao-stage-lease-'));
   const app = createApp({
     databasePath: join(directory, 'app.sqlite'),
@@ -1810,51 +1767,41 @@ test('讲台只允许开启一个：单窗口租约后认领生效，管理员/�
   const adminToken = /mylubaobao_access=([a-f0-9]{64})/.exec(String(setup.headers['set-cookie']))?.[1];
   assert.ok(adminToken);
   const admin = { cookie: `mylubaobao_access=${adminToken}` };
-  const lease = (path: string, clientId: string, headers: Record<string, string> = admin) =>
+  const lease = (path: string, clientId: string, headers: Record<string, string>) =>
     app.inject({ method: 'POST', url: '/api/stage/' + path, headers, payload: { clientId } });
 
-  // 同一讲台租约：后认领者生效，旧窗口心跳得知已被顶替；释放后不再活跃。
-  assert.deepEqual((await lease('claim', 'window-a-0001')).json(), { active: true });
-  assert.deepEqual((await lease('heartbeat', 'window-a-0001')).json(), { active: true });
-  assert.deepEqual((await lease('heartbeat', 'window-b-0002')).json(), { active: false });
-  assert.deepEqual((await lease('claim', 'window-b-0002')).json(), { active: true });
-  assert.deepEqual((await lease('heartbeat', 'window-a-0001')).json(), { active: false });
-  assert.deepEqual((await lease('heartbeat', 'window-b-0002')).json(), { active: true });
-  assert.equal((await lease('release', 'window-a-0001')).statusCode, 200, '非当前窗口释放不影响租约');
-  assert.deepEqual((await lease('heartbeat', 'window-b-0002')).json(), { active: true });
-  assert.equal((await lease('release', 'window-b-0002')).statusCode, 200);
-  assert.deepEqual((await lease('heartbeat', 'window-b-0002')).json(), { active: false });
-  assert.equal((await app.inject({ method: 'POST', url: '/api/stage/claim', headers: admin, payload: { clientId: '' } })).statusCode, 400);
+  // 管理员不能进入讲台：认领讲台一律 403，讲台只接受配对码换来的讲台会话。
+  const adminClaim = await lease('claim', 'admin-window-1', admin);
+  assert.equal(adminClaim.statusCode, 403);
+  assert.equal(adminClaim.json().code, 'STAGE_PAIRING_REQUIRED');
+  assert.equal((await app.inject({ method: 'POST', url: '/api/stage/pair', payload: { code: 'AAAAAA' } })).statusCode, 401);
 
-  // 配对讲台设备：可凭讲台会话认领与心跳；管理员在自己电脑打开讲台后，已配对设备立即失效。
   const pairing = (await app.inject({ method: 'POST', url: '/api/stage/pairing', headers: admin })).json() as { code: string };
   const paired = await app.inject({ method: 'POST', url: '/api/stage/pair', payload: { code: pairing.code } });
   assert.equal(paired.statusCode, 200, paired.body);
-  const pairToken = (paired.json() as { token: string }).token;
-  const stageCookie = { cookie: `mylubaobao_stage=${pairToken}` };
-  assert.deepEqual((await lease('claim', 'device-0001', stageCookie)).json(), { active: true });
-  assert.deepEqual((await lease('heartbeat', 'device-0001', stageCookie)).json(), { active: true });
-  assert.deepEqual((await lease('claim', 'admin-window-1')).json(), { active: true });
-  assert.equal((await lease('heartbeat', 'device-0001', stageCookie)).statusCode, 401, '已配对设备被管理员进入讲台作废，心跳被拒并让出讲台');
-  assert.equal((await app.inject({ url: '/api/meetings/current', headers: stageCookie })).statusCode, 401, '管理员进入讲台后配对设备授权失效');
+  const stageCookie = { cookie: `mylubaobao_stage=${(paired.json() as { token: string }).token}` };
 
-  // 主讲人账号登录讲台：新登录让此前配对设备失效；主讲人窗口可认领租约，同一账号再登录把旧窗口挤下线。
-  const speaker = await app.inject({ method: 'POST', url: '/api/staff-accounts', headers: admin, payload: {
-    name: '主讲李老师', username: 'lease-speaker', password: 'speaker-pass-1', role: 'speaker',
-  } });
-  assert.equal(speaker.statusCode, 201, speaker.body);
+  // 同一讲台租约：后认领者生效，旧窗口心跳得知已被顶替；释放后不再活跃。
+  assert.deepEqual((await lease('claim', 'window-a-0001', stageCookie)).json(), { active: true });
+  assert.deepEqual((await lease('heartbeat', 'window-a-0001', stageCookie)).json(), { active: true });
+  assert.deepEqual((await lease('heartbeat', 'window-b-0002', stageCookie)).json(), { active: false });
+  assert.deepEqual((await lease('claim', 'window-b-0002', stageCookie)).json(), { active: true });
+  assert.deepEqual((await lease('heartbeat', 'window-a-0001', stageCookie)).json(), { active: false });
+  assert.deepEqual((await lease('heartbeat', 'window-b-0002', stageCookie)).json(), { active: true });
+  assert.equal((await lease('release', 'window-a-0001', stageCookie)).statusCode, 200, '非当前窗口释放不影响租约');
+  assert.deepEqual((await lease('heartbeat', 'window-b-0002', stageCookie)).json(), { active: true });
+  assert.equal((await lease('release', 'window-b-0002', stageCookie)).statusCode, 200);
+  assert.deepEqual((await lease('heartbeat', 'window-b-0002', stageCookie)).json(), { active: false });
+  assert.equal((await lease('claim', '', stageCookie)).statusCode, 400);
+  assert.equal((await lease('claim', 'admin-window-1', admin)).statusCode, 403, '管理员不能借认领进入讲台');
+
+  // 新配对码 / 再次配对顶替旧讲台设备：旧设备会话立即失效，新设备可正常认领。
   const pairing2 = (await app.inject({ method: 'POST', url: '/api/stage/pairing', headers: admin })).json() as { code: string };
   const paired2 = await app.inject({ method: 'POST', url: '/api/stage/pair', payload: { code: pairing2.code } });
   assert.equal(paired2.statusCode, 200, paired2.body);
   const stageCookie2 = { cookie: `mylubaobao_stage=${(paired2.json() as { token: string }).token}` };
-  assert.equal((await app.inject({ url: '/api/meetings/current', headers: stageCookie2 })).statusCode, 200);
-  const speakerLogin = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'lease-speaker', password: 'speaker-pass-1' } });
-  assert.equal(speakerLogin.statusCode, 200, speakerLogin.body);
-  assert.equal((await app.inject({ url: '/api/meetings/current', headers: stageCookie2 })).statusCode, 401, '主讲人登录讲台让已配对设备失效');
-  const speakerCookie = { cookie: `mylubaobao_staff=${/mylubaobao_staff=([A-Za-z0-9_-]+)/.exec(String(speakerLogin.headers['set-cookie']))?.[1]}` };
-  assert.deepEqual((await lease('claim', 'speaker-window-1', speakerCookie)).json(), { active: true });
-  assert.deepEqual((await lease('heartbeat', 'speaker-window-1', speakerCookie)).json(), { active: true });
-  const speakerLogin2 = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'lease-speaker', password: 'speaker-pass-1' } });
-  assert.equal(speakerLogin2.statusCode, 200, speakerLogin2.body);
-  assert.equal((await lease('heartbeat', 'speaker-window-1', speakerCookie)).statusCode, 401, '同一主讲人再登录把旧窗口挤下线');
+  assert.equal((await app.inject({ url: '/api/meetings/current', headers: stageCookie })).statusCode, 401, '重新配对让旧讲台设备失效');
+  assert.equal((await lease('heartbeat', 'window-b-0002', stageCookie)).statusCode, 401, '旧讲台设备心跳被拒并让出讲台');
+  assert.deepEqual((await lease('claim', 'device-0002', stageCookie2)).json(), { active: true });
+  assert.deepEqual((await lease('heartbeat', 'device-0002', stageCookie2)).json(), { active: true });
 });

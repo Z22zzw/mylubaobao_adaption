@@ -9,22 +9,21 @@ export type AdminSession = {
   cloudMode: boolean;
   /** 讲台配对会话或主讲人账号：只开放讲台放映，不显示侧栏与其他页面。 */
   stageOnly?: boolean;
-  /** 常驻人员账号角色：staff=教务组，speaker=主讲人；管理员与讲台配对会话不返回。 */
-  role?: 'staff' | 'speaker';
+  /** 常驻人员账号角色：staff=教务组；管理员与讲台配对会话不返回。 */
+  role?: 'staff';
   /** 常驻人员姓名，用于页面提示与讲台面板。 */
   name?: string;
   /** 携带的旧 Cookie 已失效：同身份在另一端重新登录把本机挤下线。 */
   superseded?: boolean;
 };
 
-export function AdminLogin({ session, onBack, backLabel = '返回身份选择', variant = 'account', onSuccess }: {
-  session: AdminSession; onBack?: () => void; backLabel?: string; variant?: 'account' | 'speaker';
+export function AdminLogin({ session, onBack, backLabel = '返回身份选择', onSuccess }: {
+  session: AdminSession; onBack?: () => void; backLabel?: string;
   onSuccess?: () => void | Promise<void>;
 }) {
   // 本地与云端一致：未设密走首次设密，设密后统一走账号登录（admin 或人员账号）。
   const setup = !session.initialized;
   const accountsEnabled = !setup;
-  const speaker = variant === 'speaker' && !setup;
   const [username, setUsername] = useState(accountsEnabled ? 'admin' : '');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -97,15 +96,14 @@ export function AdminLogin({ session, onBack, backLabel = '返回身份选择', 
   }
 
   return (
-    <EntryShell label={setup ? '设置管理员密码' : speaker ? '主讲人登录' : '管理人员登录'}>
+    <EntryShell label={setup ? '设置管理员密码' : '管理人员登录'}>
       <form className="entry-view panel-form" noValidate onSubmit={e => void submit(e)}>
         {onBack && (
           <button type="button" className="admin-login-back" onClick={onBack}>{backLabel}</button>
         )}
-        <h1>{setup ? '设置管理员密码' : speaker ? '主讲人登录' : '管理人员登录'}</h1>
+        <h1>{setup ? '设置管理员密码' : '管理人员登录'}</h1>
         <p className="entry-sub">
-          {setup ? '首次使用请先设置管理员密码，设置后统一使用账号登录。'
-            : speaker ? '使用主讲人账号进入讲台。' : '管理员进入控台；教务人员只进入档案库。'}
+          {setup ? '首次使用请先设置管理员密码，设置后统一使用账号登录。' : '管理员进入控台；教务人员只进入档案库。'}
         </p>
         <div className="auth-body">
           {accountsEnabled && (
@@ -145,13 +143,11 @@ export function AdminLogin({ session, onBack, backLabel = '返回身份选择', 
         <div className="auth-actions">
           <button className={`btn primary admin-login-submit${done ? ' is-done' : ''}`} type="submit" disabled={busy} aria-busy={busy}>
             {busy && !done && <span className="admin-login-spinner" aria-hidden="true" />}
-            {done ? '已进入' : busy ? '请稍候…' : setup ? '设置并进入' : speaker ? '进入讲台' : '进入'}
+            {done ? '已进入' : busy ? '请稍候…' : setup ? '设置并进入' : '进入'}
           </button>
         </div>
         <p className="auth-foot">
-          {setup ? '密码需为 8–128 位且不能全为空白。'
-            : speaker ? '主讲人账号与配对码二选一，进入后只看到讲台画面。'
-              : '支持 admin 与人员账号；登录后可在账号菜单切换身份。'}
+          {setup ? '密码需为 8–128 位且不能全为空白。' : '支持 admin 与人员账号；登录后可在账号菜单切换身份。'}
         </p>
       </form>
     </EntryShell>

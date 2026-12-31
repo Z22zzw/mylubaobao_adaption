@@ -19,12 +19,12 @@ window.fetch = async (input, init) => {
   return response;
 };
 
-type EntryMode = 'choose' | 'admin' | 'speaker' | 'stage' | 'student';
+type EntryMode = 'choose' | 'admin' | 'stage' | 'student';
 
 function roleOf(data: AdminSession) {
   if (!data.authenticated) return null;
-  // 常驻人员账号带 role；讲台配对会话只有 stageOnly；其余按管理员处理。
-  if (data.role === 'staff' || data.role === 'speaker') return data.role;
+  // 常驻人员账号只返回教务组（staff）；讲台仅配对码进入（stageOnly）；其余按管理员处理。
+  if (data.role === 'staff') return 'staff';
   return data.stageOnly === true ? 'stage' : 'admin';
 }
 
@@ -90,9 +90,6 @@ function Root() {
           if (previous === 'stage') {
             setEntry('stage');
             setNotice(superseded ? '讲台已在另一台设备打开，本机已下线；请重新输入配对码。' : '讲台会话已失效，请重新输入配对码。');
-          } else if (previous === 'speaker') {
-            setEntry('speaker');
-            setNotice(superseded ? '该账号已在其他设备登录，本机已下线，请重新登录。' : '登录状态已失效，请重新登录。');
           } else if (previous) {
             setEntry('admin');
             setNotice(superseded ? (previous === 'admin' ? '管理员已在其他设备登录，本机已下线，请重新登录。' : '该账号已在其他设备登录，本机已下线，请重新登录。') : '登录状态已失效，请重新登录。');
@@ -128,7 +125,6 @@ function Root() {
     }
   };
   const backToChoose = () => { clearPairParam(); setEntry('choose'); setNotice(''); };
-  const useSpeakerAccount = () => { clearPairParam(); setEntry('speaker'); setNotice(''); };
 
   async function refreshSession(): Promise<AdminSession | null> {
     try {
@@ -158,14 +154,14 @@ function Root() {
     if (id === 'student') { setEntry('student'); return; }
     const role = session.authenticated ? roleOf(session) : null;
     if (id === 'staff' && (role === 'admin' || role === 'staff')) { setEntry('choose'); setEntered(true); return; }
-    if (id === 'speaker' && (role === 'stage' || role === 'speaker')) { setEntry('choose'); setEntered(true); return; }
+    if (id === 'speaker' && role === 'stage') { setEntry('choose'); setEntered(true); return; }
     setEntry(id === 'staff' ? 'admin' : 'stage');
   };
 
   // 配对链接（/?pair=XXXXXX）优先兑换讲台会话：即使当前浏览器已登录管理员/教务账号，
   // 也先退出账号会话再进入讲台；失效码在配对码页提示。
   if (queryPairCode().length === 6) {
-    return <StagePairing notice={notice} onBack={backToChoose} onSwitchAccount={useSpeakerAccount} onEntered={enterStage} />;
+    return <StagePairing notice={notice} onBack={backToChoose} onEntered={enterStage} />;
   }
   // 首次部署（本地与云端一致）必须先设置管理员密码，不经过身份选择。
   if (!session.initialized) return <AdminLogin session={session} onSuccess={enterAfterLogin} />;
@@ -176,12 +172,8 @@ function Root() {
 
   if (entry === 'student') return <StudentEntry onBack={backToChoose} />;
   if (entry === 'admin') return <AdminLogin session={session} onBack={backToChoose} onSuccess={enterAfterLogin} />;
-  if (entry === 'speaker') {
-    return <AdminLogin session={session} variant="speaker" backLabel="返回配对码页面"
-      onBack={() => { setEntry('stage'); setNotice(''); }} onSuccess={enterAfterLogin} />;
-  }
   if (entry === 'stage') {
-    return <StagePairing notice={notice} onBack={backToChoose} onSwitchAccount={useSpeakerAccount} onEntered={enterStage} />;
+    return <StagePairing notice={notice} onBack={backToChoose} onEntered={enterStage} />;
   }
   return <IdentityEntry notice={notice} restoreFocus={lastChoice.current} onSelect={chooseIdentity} />;
 }

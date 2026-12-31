@@ -5,7 +5,7 @@ import { createPasswordDigest, validPassword, verifyPasswordDigest } from './loc
 
 export type StaffRole = 'staff' | 'speaker';
 
-/** 对外返回的人员账号（不含密码摘要）；`staff` 即教务组，`speaker` 即主讲人。 */
+/** 对外返回的人员账号（不含密码摘要）；`staff` 即教务组；`speaker` 为历史主讲人账号，仅保留展示不可登录。 */
 export type StaffAccount = {
   id: string;
   name: string;
@@ -64,7 +64,8 @@ interface SessionRow extends StaffSessionAccount { enabled: number; expiresAt: n
 const accountColumns = `id, name, username, role, enabled, created_at AS createdAt, updated_at AS updatedAt, last_login_at AS lastLoginAt`;
 
 /**
- * 常驻人员账号：教务组与主讲人各自持有用户名和密码，账号存 SQLite，重启、换场、新会议都保留。
+ * 常驻人员账号：教务组账号持有用户名和密码，账号存 SQLite，重启、换场、新会议都保留。
+ * 讲台仅限配对码进入：主讲人账号已停用登录，历史数据仅保留展示。
  * 会话令牌只在登录时下发一次，库里存哈希；停用、重置密码或删除会立即清掉该账号全部会话。
  */
 export function openStaffAccounts(db: DatabaseSync, now = Date.now) {
@@ -74,7 +75,6 @@ export function openStaffAccounts(db: DatabaseSync, now = Date.now) {
     setEnabled: StatementSync; setPassword: StatementSync; removeAccount: StatementSync;
     deleteSessions: StatementSync; insertSession: StatementSync; deleteSession: StatementSync;
     purgeSessions: StatementSync; touchLogin: StatementSync; session: StatementSync;
-    supersedeRole: StatementSync;
   } | null = null;
 
   function prepared() {
@@ -100,10 +100,6 @@ export function openStaffAccounts(db: DatabaseSync, now = Date.now) {
         SELECT a.id AS id, a.name AS name, a.username AS username, a.role AS role, a.enabled AS enabled, s.expires_at AS expiresAt
         FROM staff_sessions s JOIN staff_accounts a ON a.id = s.account_id
         WHERE s.token_hash = ?
-      `),
-      supersedeRole: db.prepare(`
-        DELETE FROM staff_sessions
-        WHERE token_hash != ? AND account_id IN (SELECT id FROM staff_accounts WHERE role = ?)
       `),
     };
     return statements;
@@ -133,8 +129,8 @@ export function openStaffAccounts(db: DatabaseSync, now = Date.now) {
       if (!validPassword(input.password)) {
         throw new StaffAccountError(400, 'INVALID_STAFF_PASSWORD', '密码需为 8–128 位且不能全为空白。');
       }
-      if (input.role !== 'staff' && input.role !== 'speaker') {
-        throw new StaffAccountError(400, 'INVALID_STAFF_ROLE', '请选择教务组或主讲人角色。');
+      if (input.role !== 'staff') {
+        throw new StaffAccountError(400, 'INVALID_STAFF_ROLE', '人员账号只支持教务组角色；讲台仅限配对码进入。');
       }
       const store = prepared();
       if (store.byUsername.get(username)) {
@@ -187,6 +183,10 @@ export function openStaffAccounts(db: DatabaseSync, now = Date.now) {
       const row = store.byUsername.get(username) as CredentialRow | undefined;
       if (!row || row.enabled !== 1) return null;
       if (!verifyPasswordDigest(passwordInput, row.salt, row.hash)) return null;
+      // 讲台仅限配对码进入：历史主讲人账号校验密码后明确拒绝，不再签发会话。
+      if (row.role === 'speaker') {
+        throw new StaffAccountError(403, 'SPEAKER_PAIRING_ONLY', '讲台仅限配对码进入，主讲人账号已停用，请从控台生成配对码。');
+      }
       const at = now();
       store.purgeSessions.run(at);
       // 一个人员账号同一时刻只允许一个端登录：新登录立即作废该账号此前的全部会话。
@@ -197,17 +197,11 @@ export function openStaffAccounts(db: DatabaseSync, now = Date.now) {
       return { account: { id: row.id, name: row.name, username: row.username, role: row.role }, token };
     },
 
-    /** 让某一角色的账号会话全部下线（讲台互斥：配对成功时清掉此前登录的主讲人会话）。 */
-    supersedeRole(role: StaffRole, keepToken?: string) {
-      const keep = typeof keepToken === 'string' && /^[A-Za-z0-9_-]{20,64}$/.test(keepToken) ? hashToken(keepToken) : '';
-      prepared().supersedeRole.run(keep, role);
-    },
-
     authenticate(token: unknown): StaffSessionAccount | null {
       if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
       const store = prepared();
       const row = store.session.get(hashToken(token)) as SessionRow | undefined;
-      if (!row || row.enabled !== 1 || row.expiresAt <= now()) return null;
+      if (!row || row.enabled !== 1 || row.expiresAt <= now() || row.role === 'speaker') return null;
       return { id: row.id, name: row.name, username: row.username, role: row.role };
     },
 

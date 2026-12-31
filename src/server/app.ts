@@ -1142,12 +1142,8 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
     if (localAccounts) {
       const staff = staffAccounts.authenticate(staffTokenFromRequest(request));
       if (staff) {
-        const allowed = staff.role === 'speaker'
-          ? stageAllowedRoute(request.method, pathname)
-          : staffAllowedRoute(request.method, pathname);
-        if (allowed) return;
-        return sendError(reply, 403, 'ROLE_FORBIDDEN',
-          staff.role === 'speaker' ? '主讲人账号仅可进入讲台放映。' : '教务组账号仅可访问档案库。');
+        if (staffAllowedRoute(request.method, pathname)) return;
+        return sendError(reply, 403, 'ROLE_FORBIDDEN', '教务组账号仅可访问档案库。');
       }
     }
     // 讲台会话（配对码换取）：只放行讲台放映、本机采音与字幕上传所需的接口。
@@ -1189,14 +1185,10 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
     const secure = forwardedHttps(request) ? '; Secure' : '';
     return `${stageCookieName}=; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=0`;
   }
-  // 讲台配对/续连只清管理员会话与教务组会话；同浏览器已登录的主讲人账号保留，
-  // 避免之前登录过主讲人、配对一次后反而丢失账号会话，下次又被要求输配对码。
+  // 讲台配对/续连清掉管理员与人员账号会话，只留讲台配对会话。
   function stageEntryCookies(request: FastifyRequest, token: string) {
     const cookies = [stageCookie(request, token), clearSessionCookie(request)];
-    if (localAccounts) {
-      const staff = staffAccounts.authenticate(staffTokenFromRequest(request));
-      if (staff?.role !== 'speaker') cookies.push(clearStaffCookie(request));
-    }
+    if (localAccounts) cookies.push(clearStaffCookie(request));
     return cookies;
   }
   function staffCookie(request: FastifyRequest, token: string) {
@@ -1239,14 +1231,17 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
         if (!staffLoginLimiter.check(source)) {
           return sendError(reply, 429, 'LOGIN_RATE_LIMITED', '尝试次数过多，请稍后再试。');
         }
-        const signedIn = staffAccounts.login(username, body?.password);
+        let signedIn: ReturnType<typeof staffAccounts.login>;
+        try { signedIn = staffAccounts.login(username, body?.password); }
+        catch (error) {
+          if (error instanceof StaffAccountError) return sendError(reply, error.status, error.code, error.message);
+          throw error;
+        }
         if (!signedIn) {
           staffLoginLimiter.fail(source);
           return sendError(reply, 401, 'UNAUTHORIZED', '账号或密码不正确，或账号已停用。');
         }
         staffLoginLimiter.clear(source);
-        // 讲台只允许开启一个：主讲人账号登录讲台时，让此前配对的讲台设备全部失效。
-        if (signedIn.account.role === 'speaker') stagePairing.revokeAllDevices();
         return reply.header('Set-Cookie', [staffCookie(request, signedIn.token), clearSessionCookie(request)])
           .header('Cache-Control', 'no-store').send({ ok: true });
       }
@@ -1276,7 +1271,7 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
   }
 
   // 统一的会话探测：本机与云端前端共用同一份登录界面。
-  // 讲台配对会话只返回 stageOnly（前端只渲染讲台）；主讲人账号额外带回 role 与姓名。
+  // 讲台配对会话只返回 stageOnly（前端只渲染讲台）；教务组账号带回 role 与姓名。
   // 讲台页采音令牌：讲台页加载时领取并随采音写请求附带；仅管理员会话或讲台端可到达这里
   //（讲台配对会话已在白名单外被 403，主讲人/教务同样不放行）。无鉴权部署直接签发。
   app.post('/api/stage/capture-token', (_request, reply) =>
@@ -1290,11 +1285,10 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
   app.post('/api/stage/claim', (request, reply) => {
     const clientId = stageLeaseClient(request.body);
     if (!clientId) return sendError(reply, 400, 'INVALID_REQUEST', '讲台窗口标识无效。');
-    const secret = currentAuthSecret();
-    const adminSession = !!secret?.length && sessionFromRequest(request, secret);
-    // 配对讲台设备自己认领时不撤销自身授权；管理员 / 主讲人打开讲台时让此前的配对设备全部失效。
-    const stageDevice = !adminSession && !!stagePairing.authenticate(stageTokenFromRequest(request));
-    if (!stageDevice) stagePairing.revokeAllDevices();
+    // 讲台仅限配对码进入：只有讲台配对会话可以占用讲台，管理员/人员账号会话一律拒绝。
+    if (!stagePairing.authenticate(stageTokenFromRequest(request))) {
+      return sendError(reply, 403, 'STAGE_PAIRING_REQUIRED', '讲台仅限配对码进入，请从控台生成配对码。');
+    }
     stageLease.clientId = clientId;
     return reply.header('Cache-Control', 'no-store').send({ active: true });
   });
@@ -1323,7 +1317,7 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
       cloudMode,
       ...(stageOnly ? { stageOnly: true } : {}),
       ...(staleCookie ? { superseded: true } : {}),
-      ...(staff ? { role: staff.role, name: staff.name, ...(staff.role === 'speaker' ? { stageOnly: true } : {}) } : {}),
+      ...(staff ? { role: staff.role, name: staff.name } : {}),
       // 云端沙箱缺少 macOS 原生工具链，这些底层引擎仅在单机 macOS 上可用；
       // 对应能力已用云端替代实现（千问字幕/视觉、pdfjs、浏览器语音、同域名参与者入口）。
       ...(cloudMode ? { localOnly: ['native-caption', 'voice-speech'] } : {}),
@@ -1343,9 +1337,7 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
       return sendError(reply, 401, 'PAIRING_INVALID', '配对码不正确或已失效。');
     }
     stagePairLimiter.clear(source);
-    // 讲台只允许开启一个：配对成功让此前登录的主讲人账号会话失效（同浏览器本次请求携带的主讲人会话保留）。
-    if (localAccounts) staffAccounts.supersedeRole('speaker', staffTokenFromRequest(request));
-    // 配对成功即退出管理员/教务会话；主讲人账号会话保留；令牌长期记住这台讲台设备。
+    // 配对成功即退出管理员/教务会话，只保留讲台配对会话；令牌长期记住这台讲台设备。
     const cookies = stageEntryCookies(request, token);
     // 同值令牌随响应返回一次，供讲台本机 localStorage 保存：Cookie 闪退丢失或换场时凭它自动续连。
     return reply.header('Set-Cookie', cookies)

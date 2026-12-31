@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 
-/** admin=管理员（全部页面）；staff=教务组（仅档案库）；speaker=主讲人（仅讲台）；stage=讲台配对会话（仅讲台）。 */
-export type AppRole = 'admin' | 'staff' | 'speaker' | 'stage';
+/** admin=管理员（控台与档案库）；staff=教务组（仅档案库）；stage=讲台配对会话（仅讲台）。 */
+export type AppRole = 'admin' | 'staff' | 'stage';
 
 export type SessionIdentity = {
   role: AppRole;

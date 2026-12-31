@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { createPasswordDigest } from './local-admin-auth.ts';
 import {
   normalizeStaffUsername, openStaffAccounts, StaffAccountError, staffAllowedRoute, staffMaxAgeSeconds,
 } from './staff-accounts.ts';
@@ -23,15 +24,16 @@ test('常驻人员账号：登录名规范化、密码摘要不入返回、登�
   expectStaffError(() => store.create({ name: '王老师', username: 'admin', password: 'password-1', role: 'staff' }), 400, 'INVALID_STAFF_USERNAME');
   expectStaffError(() => store.create({ name: '王老师', username: 'teacher', password: 'short', role: 'staff' }), 400, 'INVALID_STAFF_PASSWORD');
   expectStaffError(() => store.create({ name: '王老师', username: 'teacher', password: 'password-1', role: 'owner' }), 400, 'INVALID_STAFF_ROLE');
+  expectStaffError(() => store.create({ name: '主讲李老师', username: 'speaker', password: 'speaker-pass-1', role: 'speaker' }), 400, 'INVALID_STAFF_ROLE');
 
   const teacher = store.create({ name: '王老师', username: 'Teacher.Wang', password: 'password-1', role: 'staff' });
   assert.equal(teacher.username, 'teacher.wang');
   assert.equal(teacher.role, 'staff');
   assert.equal(teacher.enabled, true);
   assert.equal('hash' in teacher || 'passwordHash' in teacher || 'salt' in teacher, false, '返回不含密码摘要');
-  expectStaffError(() => store.create({ name: '李老师', username: 'teacher.wang', password: 'password-2', role: 'speaker' }), 409, 'STAFF_USERNAME_TAKEN');
+  expectStaffError(() => store.create({ name: '李老师', username: 'teacher.wang', password: 'password-2', role: 'staff' }), 409, 'STAFF_USERNAME_TAKEN');
 
-  const speaker = store.create({ name: '主讲李老师', username: 'speaker', password: 'speaker-pass-1', role: 'speaker' });
+  const assistant = store.create({ name: '赵老师', username: 'assistant', password: 'password-2', role: 'staff' });
   assert.equal(store.list().length, 2);
 
   const wrong = store.login('teacher.wang', 'password-wrong');
@@ -75,9 +77,9 @@ test('常驻人员账号：登录名规范化、密码摘要不入返回、登�
 
   expectStaffError(() => store.update('missing', { enabled: false }), 404, 'STAFF_NOT_FOUND');
   expectStaffError(() => store.update(teacher.id, {}), 400, 'INVALID_STAFF_PATCH');
-  store.remove(speaker.id);
+  store.remove(assistant.id);
   assert.deepEqual(store.list().map(item => item.id), [teacher.id]);
-  expectStaffError(() => store.remove(speaker.id), 404, 'STAFF_NOT_FOUND');
+  expectStaffError(() => store.remove(assistant.id), 404, 'STAFF_NOT_FOUND');
   db.close();
 });
 
@@ -107,24 +109,22 @@ test('角色路由白名单：教务组可管理档案库，不能碰控台/设�
   }
 });
 
-test('人员账号单端唯一：同一账号再次登录作废旧会话；supersedeRole 仅保留指定令牌', () => {
+test('人员账号单端唯一：同一账号再次登录作废旧会话；历史主讲人账号拒绝登录（讲台仅限配对码）', () => {
   const db = new DatabaseSync(':memory:');
   const store = openStaffAccounts(db);
   const teacher = store.create({ name: '王老师', username: 'teacher', password: 'password-1', role: 'staff' });
-  store.create({ name: '主讲甲', username: 'speaker-a', password: 'password-2', role: 'speaker' });
-  store.create({ name: '主讲乙', username: 'speaker-b', password: 'password-3', role: 'speaker' });
   const first = store.login('teacher', 'password-1')!.token;
   const second = store.login('teacher', 'password-1')!.token;
   assert.equal(store.authenticate(first), null, '旧会话被新登录作废');
   assert.equal(store.authenticate(second)?.id, teacher.id);
 
-  const a = store.login('speaker-a', 'password-2')!.token;
-  const b = store.login('speaker-b', 'password-3')!.token;
-  store.supersedeRole('speaker', b);
-  assert.equal(store.authenticate(b)?.username, 'speaker-b', '传入的令牌保留（同浏览器主讲人会话）');
-  assert.equal(store.authenticate(a), null, '其他主讲人会话下线');
-  assert.equal(store.authenticate(second)?.id, teacher.id, '教务组会话不受影响');
-  store.supersedeRole('speaker');
-  assert.equal(store.authenticate(b), null, '不保留令牌时主讲人全部下线');
+  // 历史遗留的主讲人账号（库里已有）：校验密码后明确拒绝登录，既有会话也无法通过鉴权。
+  const digest = createPasswordDigest('speaker-pass-1');
+  db.prepare(`INSERT INTO staff_accounts (id, name, username, role, password_salt, password_hash, enabled, created_at, updated_at, last_login_at)
+    VALUES ('legacy-speaker', '主讲李老师', 'legacy-speaker', 'speaker', ?, ?, 1, 1, 1, NULL)`).run(digest.salt, digest.hash);
+  db.prepare(`INSERT INTO staff_sessions (token_hash, account_id, created_at, expires_at) VALUES ('legacy-hash', 'legacy-speaker', 1, 9999999999999)`).run();
+  expectStaffError(() => store.login('legacy-speaker', 'speaker-pass-1'), 403, 'SPEAKER_PAIRING_ONLY');
+  assert.equal(store.login('legacy-speaker', 'wrong-pass'), null, '密码错误仍按普通失败返回');
   assert.equal(store.authenticate(second)?.id, teacher.id);
+  assert.equal(store.list().filter(item => item.role === 'speaker').length, 1, '历史账号仍可列在常驻人员里');
 });

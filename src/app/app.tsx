@@ -17,14 +17,16 @@ const StagePage = lazy(() => import('../features/stage/stage-page.tsx'));
 const ArchivePage = lazy(() => import('../features/archive/archive-page.tsx'));
 
 /**
- * 角色落地：管理员全站；教务组只进档案库（地址栏改别的也拉回 #/archive）；
- * 主讲人与讲台配对会话只渲染讲台、不显示侧栏（地址栏改别的也拉回 #/stage）。
+ * 角色落地：管理员全站（不含讲台：讲台仅限配对码进入）；教务组只进档案库
+ * （地址栏改别的也拉回 #/archive）；讲台配对会话只渲染讲台、不显示侧栏
+ * （地址栏改别的也拉回 #/stage）。
  */
 export function App({ role = 'admin', name }: { role?: AppRole; name?: string }) {
   const routePage = usePage();
-  const stageOnly = role === 'speaker' || role === 'stage';
+  const stageOnly = role === 'stage';
   const staffOnly = role === 'staff';
-  const page = stageOnly ? 'stage' : staffOnly ? 'archive' : routePage;
+  // 管理员地址栏输入 #/stage 不进入讲台，一律落回控台。
+  const page = stageOnly ? 'stage' : staffOnly ? 'archive' : routePage === 'stage' ? 'admin' : routePage;
   const meeting = useMeetingSession(role === 'admin');
   const meetingAudioBusy = useMeetingAudioBusy(role === 'admin' && page === 'archive');
   const { preferences, status, update, retry } = usePreferences();
@@ -73,6 +75,14 @@ export function App({ role = 'admin', name }: { role?: AppRole; name?: string })
     }
   }, [staffOnly, routePage]);
 
+  useEffect(() => {
+    if (stageOnly) return;
+    // 讲台仅限配对码进入：管理员（及教务组）地址栏输入 #/stage 时改回控台/档案库地址。
+    if (window.location.hash === '#/stage') {
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + (staffOnly ? '#/archive' : '#/admin'));
+    }
+  }, [stageOnly, staffOnly, routePage]);
+
   async function logout() {
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
@@ -87,8 +97,8 @@ export function App({ role = 'admin', name }: { role?: AppRole; name?: string })
 
   if (status === 'loading') return <p className="app-loading muted" role="status">正在读取界面设置…</p>;
 
-  // 教务组只保留档案库入口，其余导航（讲台/控台）不渲染；常驻人员分类仅管理员可见。
-  const links = staffOnly ? pageLinks.filter(link => link.id === 'archive') : pageLinks;
+  // 教务组只保留档案库入口；管理员不含「讲台」（讲台仅限配对码进入）。
+  const links = pageLinks.filter(link => (staffOnly ? link.id === 'archive' : link.id !== 'stage'));
 
   return (
     <SessionIdentityContext.Provider value={{ role, name }}>
@@ -117,8 +127,7 @@ export function App({ role = 'admin', name }: { role?: AppRole; name?: string })
               onInspectorWidthChange={(inspectorWidth) => update({ inspectorWidth })}
               session={meeting} />}
             {page === 'stage' && <StagePage
-              onLogout={stageOnly ? () => void logout() : undefined}
-              accountName={role === 'speaker' ? name : undefined} />}
+              onLogout={stageOnly ? () => void logout() : undefined} />}
             {page === 'archive' && <ArchivePage meetingAudioBusy={meetingAudioBusy} />}
           </Suspense>
         </main>

@@ -1,22 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Button, Field, Segmented } from '../../components/ui/controls.tsx';
+import { Button, Field } from '../../components/ui/controls.tsx';
 import { Dialog } from '../../components/ui/dialog.tsx';
 import {
-  staffAccountErrorText, staffAccountsApi, staffRoleLabels, type StaffAccount, type StaffRole,
+  staffAccountErrorText, staffAccountsApi, staffRoleLabels, type StaffAccount,
 } from './staff-accounts-api.ts';
 import './staff-page.css';
 
-const roleOptions: readonly { value: StaffRole; label: string }[] = [
-  { value: 'staff', label: '教务组' },
-  { value: 'speaker', label: '主讲人' },
-];
+const roleScopeHint = '登录后进入档案库：学生档案可管理，学习生、课堂作业、课堂记录可查阅导出。';
 
-const roleScopeHint: Record<StaffRole, string> = {
-  staff: '登录后进入档案库：学生档案可管理，学习生、课堂作业、课堂记录可查阅导出。',
-  speaker: '登录后直接进入讲台展示画面，只能放映与本机采音、字幕。',
-};
-
-/** 档案库「常驻人员」：常驻的教务组与主讲人账号，停用或改密后立即踢出已登录设备。 */
+/** 档案库「常驻人员」：常驻的教务组账号（讲台仅限配对码进入，不再设主讲人账号），停用或改密后立即踢出已登录设备。 */
 export function StaffAccountsSettings() {
   const [accounts, setAccounts] = useState<StaffAccount[] | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -28,7 +20,6 @@ export function StaffAccountsSettings() {
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
-  const [role, setRole] = useState<StaffRole>('staff');
   const [password, setPassword] = useState('');
   const [createError, setCreateError] = useState('');
   const [creating, setCreating] = useState(false);
@@ -56,7 +47,6 @@ export function StaffAccountsSettings() {
   function openCreate() {
     setName('');
     setUsername('');
-    setRole('staff');
     setPassword('');
     setCreateError('');
     setCreateOpen(true);
@@ -72,7 +62,7 @@ export function StaffAccountsSettings() {
     setCreateError('');
     setCreating(true);
     try {
-      const created = await staffAccountsApi.create({ name: name.trim(), username: username.trim(), password, role });
+      const created = await staffAccountsApi.create({ name: name.trim(), username: username.trim(), password, role: 'staff' });
       setAccounts(list => [...(list ?? []), created]);
       setCreateOpen(false);
       setActionError('');
@@ -170,7 +160,7 @@ export function StaffAccountsSettings() {
               <div className="staff-account-who">
                 <span className="staff-account-name">{account.name}</span>
                 <span className="small muted">
-                  {account.username} · {staffRoleLabels[account.role]}{account.enabled ? '' : ' · 已停用'}
+                  {account.username} · {staffRoleLabels[account.role]}{account.role === 'speaker' ? ' · 讲台已改用配对码，账号不可登录' : ''}{account.enabled ? '' : ' · 已停用'}
                 </span>
               </div>
               <div className="staff-account-actions">
@@ -201,9 +191,8 @@ export function StaffAccountsSettings() {
               disabled={creating} onChange={e => setUsername(e.target.value)} />
           </label>
           <div className="staff-account-field">
-            <span id="staff-account-role-label">角色</span>
-            <Segmented label="角色" value={role} options={roleOptions} onChange={setRole} disabled={creating} />
-            <p className="small muted">{roleScopeHint[role]}</p>
+            <span>角色</span>
+            <p className="small muted">{roleScopeHint}</p>
           </div>
           <label className="staff-account-field" htmlFor="staff-account-password">
             <span>初始密码<em>至少 8 位</em></span>
