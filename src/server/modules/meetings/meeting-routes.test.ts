@@ -1,0 +1,322 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import Fastify from 'fastify';
+import { defaultLayout } from '../../../contracts/layout.ts';
+import type { MeetingSnapshot } from '../../../contracts/meeting.ts';
+import { createMeetingArchiveService } from '../archives/meeting-archive-service.ts';
+import { createAssetStore } from '../assets/asset-store.ts';
+import { createInteractionStore } from '../interactions/interaction-store.ts';
+import { registerMeetingRoutes } from './meeting-routes.ts';
+import { createMeetingStore } from './meeting-service.ts';
+
+test('meeting command routes accept a full layout and reject malformed and stale requests', async (t) => {
+  const db = new DatabaseSync(':memory:');
+  const app = Fastify({ bodyLimit: 4096 });
+  t.after(async () => {
+    await app.close();
+    db.close();
+  });
+  registerMeetingRoutes(app, createMeetingStore(db, () => false), createMeetingArchiveService(createAssetStore(db, undefined)));
+  const current = (await app.inject('/api/meetings/current')).json();
+  const url = '/api/meetings/' + current.id + '/commands';
+  const layout = defaultLayout('display');
+  layout.background.color = '#000000';
+  layout.nodes.find(node => node.id === 'title')!.text = '会'.repeat(1500);
+  const payload = {
+    requestId: 'layout-1', expectedRevision: current.revision, action: 'replace-layout', surface: 'display', layout,
+  };
+  assert.ok(Buffer.byteLength(JSON.stringify(payload)) > 4096);
+
+  const invalid = await app.inject({ method: 'POST', url, payload: { ...payload, hiddenField: 'forbidden' } });
+  assert.equal(invalid.statusCode, 400);
+  assert.equal(invalid.json().code, 'INVALID_REQUEST');
+  const saved = await app.inject({ method: 'POST', url, payload });
+  assert.equal(saved.statusCode, 200);
+  assert.equal(saved.json().layouts.display.background.color, '#000000');
+  const retry = await app.inject({ method: 'POST', url, payload: {
+    surface: payload.surface, layout: payload.layout, expectedRevision: payload.expectedRevision,
+    action: payload.action, requestId: payload.requestId,
+  } });
+  assert.equal(retry.statusCode, 200);
+  assert.equal(retry.json().revision, saved.json().revision);
+  const stale = await app.inject({ method: 'POST', url, payload: { ...payload, requestId: 'layout-2' } });
+  assert.equal(stale.statusCode, 409);
+  assert.equal(stale.json().code, 'REVISION_CONFLICT');
+  assert.equal(typeof stale.json().requestId, 'string');
+  assert.deepEqual((await app.inject('/api/meetings')).json(), []);
+  assert.equal((await app.inject('/api/meetings/' + current.id)).json().revision, saved.json().revision);
+});
+
+test('director commands validate scene and page while existing layouts keep working', async (t) => {
+  const db = new DatabaseSync(':memory:');
+  const app = Fastify();
+  t.after(async () => {
+    await app.close();
+    db.close();
+  });
+  registerMeetingRoutes(app, createMeetingStore(db, () => false), createMeetingArchiveService(createAssetStore(db, undefined)));
+  let current = (await app.inject('/api/meetings/current')).json<MeetingSnapshot>();
+  const url = '/api/meetings/' + current.id + '/commands';
+  const command = async (payload: object) => app.inject({ method: 'POST', url,
+    payload: { requestId: randomUUID(), expectedRevision: current.revision, ...payload } });
+  const started = await command({ action: 'start' });
+  assert.equal(started.statusCode, 200, started.body);
+  current = started.json();
+  for (const scene of ['course', 'interaction', 'summary', 'work', 'layout']) {
+    const response = await command({ action: 'set-stage-scene', scene });
+    assert.equal(response.statusCode, 200, response.body);
+    current = response.json();
+    assert.equal(current.stageScene, scene);
+  }
+  assert.equal((await command({ action: 'set-stage-scene', scene: 'custom' })).statusCode, 400);
+  assert.equal((await command({ action: 'set-stage-scene', scene: 'layout', extra: 1 })).statusCode, 400);
+  assert.equal((await command({ action: 'set-stage-scene', scene: 'break' })).statusCode, 409, '未下课不可切课间休息画面');
+  for (const page of [1, 3]) {
+    const response = await command({ action: 'course-page', page });
+    assert.equal(response.statusCode, 200, response.body);
+    current = response.json();
+    assert.equal(current.coursePage.page, page);
+  }
+  for (const page of [0, -1, 1.5, '3', 100_001, null]) {
+    assert.equal((await command({ action: 'course-page', page })).statusCode, 400, String(page));
+  }
+  const paused = await command({ action: 'pause' });
+  assert.equal(paused.statusCode, 200, paused.body);
+  current = paused.json();
+  assert.equal(current.stageScene, 'break', '下课自动进入课间休息画面');
+  const breakCourse = await command({ action: 'set-stage-scene', scene: 'course' });
+  assert.equal(breakCourse.statusCode, 200, breakCourse.body);
+  current = breakCourse.json();
+  assert.equal(current.stageScene, 'course', '课间可切到课件画面');
+  const breakBack = await command({ action: 'set-stage-scene', scene: 'break' });
+  assert.equal(breakBack.statusCode, 200, breakBack.body);
+  current = breakBack.json();
+  const resumed = await command({ action: 'resume' });
+  assert.equal(resumed.statusCode, 200, resumed.body);
+  current = resumed.json();
+  assert.equal(current.stageScene, 'layout', '继续上课恢复进课间前的档位');
+  const ended = await command({ action: 'end' });
+  assert.equal(ended.statusCode, 200, ended.body);
+  current = ended.json();
+  assert.equal(current.stageScene, 'summary');
+  // 结束态仍可切换画面档位（作业/画布/课件/互动）；其余非生命周期命令仍被拒绝。
+  const endedWork = await command({ action: 'set-stage-scene', scene: 'work' });
+  assert.equal(endedWork.statusCode, 200, endedWork.body);
+  current = endedWork.json();
+  assert.equal(current.stageScene, 'work');
+  assert.equal((await command({ action: 'course-page', page: 2 })).statusCode, 409);
+});
+
+test('retired scheme routes are gone and countdown commands validate both durations', async (t) => {
+  const db = new DatabaseSync(':memory:');
+  const app = Fastify();
+  t.after(async () => {
+    await app.close();
+    db.close();
+  });
+  const store = createMeetingStore(db, () => false, () => 1_000);
+  registerMeetingRoutes(app, store, createMeetingArchiveService(createAssetStore(db, undefined)));
+  const current = () => app.inject('/api/meetings/current').then(response => response.json<MeetingSnapshot>());
+  const first = await current();
+  const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload });
+  const command = (payload: object) => post(`/api/meetings/${first.id}/commands`, {
+    requestId: randomUUID(), expectedRevision: first.revision, ...payload,
+  });
+
+  assert.equal((await app.inject({ method: 'GET', url: '/api/schemes' })).statusCode, 404);
+  assert.equal((await post('/api/schemes', {
+    meetingId: first.id, expectedMeetingRevision: first.revision, name: '旧方案',
+  })).statusCode, 404);
+  assert.equal((await command({ action: 'apply-scheme', schemeId: randomUUID() })).statusCode, 400);
+  const configured = await command({
+    action: 'countdown', operation: 'configure', durationMs: 1_200_000, breakDurationMs: 180_000,
+  });
+  assert.equal(configured.statusCode, 200, configured.body);
+  assert.equal(configured.json().countdown.durationMs, 1_200_000);
+  assert.equal(configured.json().countdown.breakDurationMs, 180_000);
+  for (const invalid of [0, 30_000, 59_999, 7_200_001, 1.5, '120000', null]) {
+    const response = await command({ action: 'countdown', operation: 'configure', breakDurationMs: invalid });
+    assert.equal(response.statusCode, 400, String(invalid));
+    assert.equal(response.json().code, 'INVALID_REQUEST');
+  }
+  assert.equal((await command({ action: 'countdown', operation: 'configure' })).statusCode, 400);
+});
+
+test('lifecycle HTTP commands preserve their parameter, phase, revision and replay behavior', async t => {
+  const db = new DatabaseSync(':memory:');
+  const app = Fastify();
+  t.after(async () => {
+    await app.close();
+    db.close();
+  });
+  const transitions: string[] = [];
+  const store = createMeetingStore(db, () => false, () => 1_000, (id, phase) => {
+    assert.equal(db.isTransaction, true);
+    transitions.push(`${id}:${phase}`);
+  });
+  registerMeetingRoutes(app, store, createMeetingArchiveService(createAssetStore(db, undefined)));
+  const origin = await app.listen({ host: '127.0.0.1', port: 0 });
+  const current = await (await fetch(origin + '/api/meetings/current')).json() as MeetingSnapshot;
+  const command = (meeting: MeetingSnapshot, action: string, requestId: string, extra?: object) => fetch(`${origin}/api/meetings/${meeting.id}/commands`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action, requestId, expectedRevision: meeting.revision, ...extra }),
+    signal: AbortSignal.timeout(2_000),
+  });
+  async function error(request: Promise<Response>, status: number, code: string) {
+    const response = await request;
+    assert.equal(response.status, status);
+    assert.equal((await response.json()).code, code);
+  }
+  async function state(request: Promise<Response>, phase: MeetingSnapshot['phase']) {
+    const response = await request;
+    const result = await response.json() as MeetingSnapshot;
+    assert.equal(response.status, 200, JSON.stringify(result));
+    assert.equal(result.phase, phase);
+    return result;
+  }
+
+  for (const action of ['start', 'pause', 'resume', 'end', 'exit']) {
+    await error(command(current, action, `bad-${action}`, { confirmed: true }), 400, 'INVALID_REQUEST');
+  }
+  await error(command(current, 'meeting.start', 'dotted'), 400, 'INVALID_REQUEST');
+  await error(command(current, 'pause', 'before-start'), 409, 'INVALID_TRANSITION');
+  const running = await state(command(current, 'start', 'start'), 'running');
+  await error(command(running, 'start', 'again'), 409, 'INVALID_TRANSITION');
+  await error(command(current, 'pause', 'stale'), 409, 'REVISION_CONFLICT');
+  await error(command(running, 'pause', 'start'), 409, 'REQUEST_ID_REUSED');
+  assert.deepEqual(await state(command(current, 'start', 'start'), 'running'), running);
+
+  const paused = await state(command(running, 'pause', 'pause'), 'paused');
+  const resumed = await state(command(paused, 'resume', 'resume'), 'running');
+  const ended = await state(command(resumed, 'end', 'end'), 'ended');
+  await error(command(ended, 'end', 'after-end'), 409, 'INVALID_TRANSITION');
+  const next = await state(command(ended, 'exit', 'exit'), 'draft');
+  assert.notEqual(next.id, current.id);
+  assert.deepEqual(await state(command(ended, 'exit', 'exit'), 'draft'), next);
+  assert.deepEqual(transitions, ['running', 'paused', 'running', 'ended'].map(phase => `${current.id}:${phase}`));
+
+  const nextRunning = await state(command(next, 'start', 'next-start'), 'running');
+  const newDraft = await state(command(nextRunning, 'exit', 'direct-exit'), 'draft');
+  assert.deepEqual(await state(command(nextRunning, 'exit', 'direct-exit'), 'draft'), newDraft);
+  assert.deepEqual(transitions.slice(-2), [`${next.id}:running`, `${next.id}:ended`]);
+  const untouchedDraft = await state(command(newDraft, 'exit', 'draft-exit'), 'draft');
+  assert.notEqual(untouchedDraft.id, newDraft.id);
+});
+
+test('ending a meeting settles captions before starting its final minutes and draft exit never starts minutes', async t => {
+  const db = new DatabaseSync(':memory:');
+  const app = Fastify();
+  t.after(async () => {
+    await app.close();
+    db.close();
+  });
+  const events: string[] = [];
+  registerMeetingRoutes(app, createMeetingStore(db, () => false), createMeetingArchiveService(createAssetStore(db, undefined)), {
+    async finishCaptions(id: string) {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      events.push(id + ':captions');
+    },
+    onEnded(id: string) { events.push(id + ':minutes'); },
+  });
+  async function command(meeting: MeetingSnapshot, action: string) {
+    const response = await app.inject({ method: 'POST', url: '/api/meetings/' + meeting.id + '/commands', payload: {
+      requestId: action, expectedRevision: meeting.revision, action,
+    } });
+    assert.equal(response.statusCode, 200, response.body);
+    return response.json<MeetingSnapshot>();
+  }
+  const first = (await app.inject('/api/meetings/current')).json<MeetingSnapshot>();
+  const second = await command(first, 'exit');
+  assert.deepEqual(events, []);
+  const running = await command(second, 'start');
+  const paused = await command(running, 'pause');
+  assert.deepEqual(events, [second.id + ':captions']);
+  const resumed = await command(paused, 'resume');
+  await command(resumed, 'exit');
+  assert.deepEqual(events, [second.id + ':captions', second.id + ':captions', second.id + ':minutes']);
+  assert.equal((await app.inject('/api/meetings/' + second.id + '/materials')).statusCode, 200);
+  assert.equal(events.at(-1), second.id + ':captions');
+});
+
+test('export reports a missing archive deleted while captions are settling', async t => {
+  const db = new DatabaseSync(':memory:');
+  const app = Fastify();
+  t.after(async () => {
+    await app.close();
+    db.close();
+  });
+  const store = createMeetingStore(db, () => false);
+  const questions = createInteractionStore(db);
+  const archives = createMeetingArchiveService(createAssetStore(db, undefined), undefined, undefined, undefined,
+    questions.archiveQuestions);
+  const draft = store.getCurrent();
+  const running = store.applyCommand(draft.id, { action: 'start', requestId: 'start', expectedRevision: draft.revision });
+  store.applyCommand(running.id, { action: 'exit', requestId: 'exit', expectedRevision: running.revision });
+
+  let markSettling!: () => void;
+  let markSettled!: () => void;
+  const settling = new Promise<void>(resolve => { markSettling = resolve; });
+  const settled = new Promise<void>(resolve => { markSettled = resolve; });
+  registerMeetingRoutes(app, store, archives, {
+    finishCaptions() {
+      markSettling();
+      return settled;
+    },
+  });
+  const download = Promise.resolve(app.inject('/api/meetings/' + draft.id + '/export'));
+  try {
+    assert.equal(await Promise.race([settling, download]), undefined);
+    store.deleteArchive(draft.id);
+  } finally {
+    markSettled();
+  }
+  const response = await download;
+  assert.equal(response.statusCode, 404, response.body);
+  const error = response.json();
+  assert.equal(error.code, 'NOT_FOUND');
+  assert.ok(error.requestId);
+});
+
+test('讲台翻页上报接口：仅接受 { page }，按当前 revision 复用 course-page 并校验阶段', async t => {
+  const db = new DatabaseSync(':memory:');
+  const app = Fastify();
+  t.after(async () => {
+    await app.close();
+    db.close();
+  });
+  registerMeetingRoutes(app, createMeetingStore(db, () => false), createMeetingArchiveService(createAssetStore(db, undefined)));
+  let current = (await app.inject('/api/meetings/current')).json<MeetingSnapshot>();
+  const url = '/api/meetings/' + current.id + '/course-page';
+  const patch = (payload: unknown) => app.inject({ method: 'PATCH', url, payload: payload as object });
+
+  const first = await patch({ page: 4 });
+  assert.equal(first.statusCode, 200, first.body);
+  assert.deepEqual(first.json().coursePage, { page: 4, revision: 1 });
+  current = first.json();
+  const same = await patch({ page: 4 });
+  assert.equal(same.statusCode, 200, same.body);
+  assert.deepEqual(same.json().coursePage, { page: 4, revision: 1 }, '同页不递增 revision');
+  const next = await patch({ page: 2 });
+  assert.equal(next.statusCode, 200, next.body);
+  assert.deepEqual(next.json().coursePage, { page: 2, revision: 2 });
+  current = next.json();
+  for (const payload of [{ page: 0 }, { page: -1 }, { page: 1.5 }, { page: '3' }, { page: null }, {}, { page: 2, extra: 1 }, { page: 100_001 }]) {
+    const response = await patch(payload);
+    assert.equal(response.statusCode, 400, JSON.stringify(payload));
+    assert.equal(response.json().code, 'INVALID_REQUEST');
+  }
+  const wrongMeeting = await app.inject({ method: 'PATCH', url: '/api/meetings/' + randomUUID() + '/course-page', payload: { page: 3 } });
+  assert.equal(wrongMeeting.statusCode, 409);
+  assert.equal((await app.inject({ method: 'PATCH', url: '/api/meetings/bad id/course-page', payload: { page: 3 } })).statusCode, 400);
+  const command = (action: string, requestId: string) => app.inject({ method: 'POST',
+    url: '/api/meetings/' + current.id + '/commands', payload: { requestId, expectedRevision: current.revision, action } });
+  const started = await command('start', 'start-1');
+  assert.equal(started.statusCode, 200, started.body);
+  current = started.json();
+  const ended = await command('end', 'end-1');
+  assert.equal(ended.statusCode, 200, ended.body);
+  const afterEnd = await patch({ page: 3 });
+  assert.equal(afterEnd.statusCode, 409);
+});

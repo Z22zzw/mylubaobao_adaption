@@ -1,0 +1,199 @@
+.student-feedback {
+  margin-block: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.student-inline-actions,
+.student-pagination,
+.student-import-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.student-import-tools {
+  justify-content: space-between;
+}
+
+.student-roster-toolbar {
+  justify-content: space-between;
+  margin-block: var(--space-3);
+}
+
+.student-roster-toolbar .field { width: auto; max-width: 100%; }
+
+.student-role-toolbar { margin-block: 0 var(--space-3); }
+.student-role-toolbar label { display: inline-flex; align-items: center; gap: var(--space-2); }
+.student-role-toolbar .field { width: auto; max-width: 100%; }
+
+.student-table-scroll {
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  overscroll-behavior-inline: contain;
+}
+
+.student-grid {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+
+.student-grid :is(th, td) {
+  min-width: 132px;
+  max-width: 240px;
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--line);
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.student-grid th {
+  background: var(--surface-2);
+  text-align: start;
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
+  font-weight: 600;
+}
+
+.student-grid th:first-child {
+  min-width: 44px;
+  white-space: nowrap;
+}
+
+.student-grid tbody tr:last-child :is(th, td) {
+  border-block-end: 0;
+}
+
+.student-grid .student-cell-value {
+  width: 100%;
+  max-width: 220px;
+  padding: var(--space-1) var(--space-2);
+  border-color: transparent;
+  justify-content: start;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.student-cell-value[hidden] {
+  display: none;
+}
+
+.student-grid .student-heading-value {
+  min-width: 0;
+  font: inherit;
+  background: transparent;
+}
+
+.student-column-heading { display: flex; align-items: center; gap: var(--space-1); }
+
+.student-grid :is(.student-learner-action, .student-remove-action, .student-admin-action) { min-width: 76px; }
+.student-grid .student-admin-on { font-weight: 600; }
+.student-learner-drawer .drawer-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.student-learner-drawer .drawer-content { padding: var(--space-4); }
+.student-learner-class { margin: 0 0 var(--space-3); overflow-wrap: anywhere; }
+.student-learner-record h3 { font-size: var(--font-size-section); line-height: var(--line-height-section); font-weight: 600; overflow-wrap: anywhere; }
+.student-learner-record .archive-record-data { grid-template-columns: minmax(0, 1fr); }
+.student-learner-record dd { white-space: pre-wrap; }
+
+.student-cell-editor {
+  display: grid;
+  gap: var(--space-2);
+  width: 190px;
+  max-width: 100%;
+}
+
+.student-cell-editor textarea.field {
+  display: block;
+  resize: vertical;
+}
+
+.student-pagination {
+  margin-block: var(--space-3) 0;
+  justify-content: center;
+}
+
+.student-form-fields {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-3);
+}
+
+.student-form-fields label,
+.student-import-tools label {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.student-import-tools > label {
+  width: min(240px, 100%);
+}
+
+.student-file-name {
+  overflow-wrap: anywhere;
+}
+
+.student-import-image {
+  display: block;
+  max-width: 100%;
+  max-height: min(42dvh, 380px);
+  object-fit: contain;
+  justify-self: start;
+}
+
+.student-import-table-scroll {
+  max-height: min(48dvh, 450px);
+  overscroll-behavior: contain;
+}
+
+.student-import-grid th:first-child {
+  min-width: 68px;
+}
+
+.student-import-grid thead th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+}
+
+.student-import-check {
+  display: flex;
+  align-items: start;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.student-import-check input {
+  flex: none;
+  margin: 2px 0 0;
+  accent-color: var(--blue);
+}
+
+.student-import-column-edit {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.student-import-cell {
+  resize: vertical;
+  min-width: 0;
+}
+
+.student-import-failures {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 650px) {
+  .student-learner-drawer .drawer-head .icon-btn { width: 44px; height: 44px; }
+}

@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="referrer" content="no-referrer">
+  <title>会议互动 · mylubaobao</title>
+  <link rel="stylesheet" href="/fonts/fonts.css">
+  <link rel="stylesheet" href="/participant.css">
+  <script type="module" src="/participant.js"></script>
+</head>
+<body>
+  <img id="meeting-background" class="participant-background" alt="" aria-hidden="true" draggable="false" hidden>
+
+  <div class="app-shell" id="home-shell">
+    <span id="connection-status" class="sr-only" role="status" tabindex="-1">正在加入会议…</span>
+    <p id="storage-status" class="storage-status" role="status" hidden>本机存储不可用，身份和草稿可能无法保留。</p>
+
+    <main class="participant app-main" id="content">
+      <!-- ============ 现场（首页） ============ -->
+      <section class="tab-panel" id="tab-live" role="tabpanel" aria-labelledby="tab-live-btn" tabindex="-1">
+        <header class="page-head">
+          <h1 class="page-title">现场</h1>
+          <p id="home-meeting-meta" class="page-sub" hidden></p>
+        </header>
+        <p id="home-banner" class="live-banner" role="status" hidden></p>
+
+        <button id="home-live-entry" class="home-entry" type="button" aria-label="进入现场互动">
+          <span class="home-entry-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.2a.5.5 0 0 1-.8-.4V16A2.5 2.5 0 0 1 4 13.5v-7Z"/></svg>
+          </span>
+          <span class="home-entry-body">
+            <span class="home-entry-top">
+              <b class="home-entry-title">现场互动</b>
+              <time id="home-live-time" class="home-entry-time"></time>
+            </span>
+            <span id="home-live-summary" class="home-entry-sub">还没有互动，进来说第一句</span>
+          </span>
+          <span id="home-live-unread" class="home-entry-unread" hidden></span>
+          <span class="home-entry-arrow" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M9 6l6 6-6 6"/></svg>
+          </span>
+        </button>
+
+        <section id="home-bot-preview" class="home-bot" aria-labelledby="home-bot-title" hidden>
+          <h2 id="home-bot-title" class="group-label">鲁宝宝</h2>
+          <ul id="home-bot-list" class="home-bot-list" role="list"></ul>
+        </section>
+      </section>
+
+      <!-- ============ 纪要 ============ -->
+      <section class="tab-panel" id="tab-minutes" role="tabpanel" aria-labelledby="tab-minutes-btn" tabindex="-1" hidden>
+        <header class="page-head page-head-row">
+          <h1 class="page-title">课堂纪要</h1>
+          <div class="segmented" id="minutes-tabs" role="tablist" aria-label="纪要视图" hidden>
+            <button type="button" role="tab" id="minutes-tab-btn" aria-selected="true" aria-controls="minutes-view">纪要</button>
+            <button type="button" role="tab" id="transcript-tab-btn" aria-selected="false" aria-controls="transcript-view" tabindex="-1">实录</button>
+          </div>
+        </header>
+
+        <section id="minutes" class="minutes-panel" aria-labelledby="minutes-tab-btn">
+          <div id="minutes-view">
+            <div class="minutes-toolbar">
+              <div class="minutes-state" id="minutes-state"><span class="spin" aria-hidden="true"></span><span>正在随字幕生成…</span></div>
+              <button id="minutes-replay" class="replay-button" type="button" aria-label="重新播放纪要">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span>重播</span>
+              </button>
+            </div>
+            <p id="minutes-status" class="form-status muted" role="status" hidden></p>
+            <time id="minutes-updated" class="minutes-updated muted" hidden></time>
+            <div id="minutes-content" class="minutes-content" hidden>
+              <div id="minutes-viewport" class="minutes-viewport" role="log" aria-live="polite" aria-relevant="additions text">
+                <div id="minutes-text"></div>
+                <div id="minutes-summary" class="minutes-summary" hidden></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="transcript-view" class="transcript-panel" hidden>
+            <h3 id="transcript-title" class="sr-only" tabindex="-1">会议实录</h3>
+            <p id="transcript-status" class="form-status muted" role="status" hidden></p>
+            <p id="transcript-gap" class="transcript-gap" hidden>部分时段未录到声音，实录存在缺口。</p>
+            <ol id="transcript-segments" class="transcript-list" role="list"></ol>
+            <nav id="transcript-pages" class="pager" aria-label="实录分页" hidden>
+              <button id="transcript-prev" type="button" disabled>上一页</button>
+              <span id="transcript-page-number" class="muted" role="status"></span>
+              <button id="transcript-next" type="button" disabled>下一页</button>
+            </nav>
+          </div>
+        </section>
+      </section>
+
+      <!-- ============ 课堂 ============ -->
+      <section class="tab-panel" id="tab-class" role="tabpanel" aria-labelledby="tab-class-btn" tabindex="-1" hidden>
+        <header class="page-head">
+          <h1 class="page-title">课堂</h1>
+        </header>
+        <div class="entry-list" id="class-entries">
+          <button id="classwork-open" class="list-row entry-card" type="button" aria-haspopup="dialog" aria-controls="classwork-sidebar" hidden>
+            <span class="entry-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M5 4.5h14v15H5zM8.5 9h7M8.5 12.5h7M8.5 16h4"/></svg>
+            </span>
+            <span class="entry-body"><b>随堂作业</b><span id="classwork-open-hint" class="entry-hint">查看要求并提交本次作业</span></span>
+            <span id="classwork-open-badge" class="entry-badge" hidden></span>
+            <span class="entry-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span>
+          </button>
+          <button id="learner-open" class="list-row entry-card" type="button" aria-haspopup="dialog" aria-controls="learner-sidebar" hidden>
+            <span class="entry-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 6h16M4 12h16M4 18h10M7 4v4m5 2v4m5 2v4"/></svg>
+            </span>
+            <span class="entry-body"><b>学习生</b><span class="entry-hint">记录学、习、生三项</span></span>
+            <span class="entry-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span>
+          </button>
+          <button id="admin-open" class="list-row entry-card" type="button" aria-haspopup="dialog" aria-controls="admin-sidebar" hidden>
+            <span class="entry-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
+            </span>
+            <span class="entry-body"><b>发布作业卡</b><span class="entry-hint">向同学发布新的课堂作业卡</span></span>
+            <span class="entry-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span>
+          </button>
+        </div>
+        <p id="class-empty" class="empty-state" hidden>本场暂未开放课堂任务。</p>
+      </section>
+
+      <!-- ============ 我的 ============ -->
+      <section class="tab-panel" id="tab-mine" role="tabpanel" aria-labelledby="tab-mine-btn" tabindex="-1" hidden>
+        <header class="page-head">
+          <h1 class="page-title">我的</h1>
+        </header>
+        <section id="profile-hero" class="identity-card" aria-labelledby="profile-hero-name">
+          <span id="profile-hero-avatar" class="avatar profile-avatar identity-avatar" aria-hidden="true"></span>
+          <div class="identity-main">
+            <p class="identity-name" id="profile-hero-name">未确认身份</p>
+            <p class="identity-note" id="profile-hero-note">选择身份后可参与提问与互动</p>
+            <button id="identity-open" class="identity-switch" type="button" aria-haspopup="dialog" aria-controls="identity-sidebar">
+              <span id="identity-label">选择身份</span>
+              <svg class="identity-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg>
+            </button>
+          </div>
+        </section>
+        <p id="student-profile-status" class="form-status muted" role="status" hidden></p>
+
+        <h2 class="group-label">本场</h2>
+        <div class="list-rows" id="mine-entries">
+          <button id="mine-classwork" class="list-row" type="button" aria-haspopup="dialog" aria-controls="classwork-sidebar" hidden>
+            <span class="list-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M5 4.5h14v15H5zM8.5 9h7M8.5 12.5h7M8.5 16h4"/></svg></span>
+            <span class="list-row-body"><b>随堂作业</b><span class="list-row-hint">查看要求并提交本次作业</span></span>
+            <span id="classwork-mine-value" class="list-row-value">去提交</span>
+            <span class="list-row-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span>
+          </button>
+          <button id="mine-learner" class="list-row" type="button" aria-haspopup="dialog" aria-controls="learner-sidebar" hidden>
+            <span class="list-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 6h16M4 12h16M4 18h10M7 4v4m5 2v4m5 2v4"/></svg></span>
+            <span class="list-row-body"><b>学习生</b><span class="list-row-hint">记录学、习、生三项</span></span>
+            <span class="list-row-value">查看</span>
+            <span class="list-row-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span>
+          </button>
+          <button id="mine-minutes" class="list-row" type="button" hidden>
+            <span class="list-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20V4a.5.5 0 0 1 .5-.5Z"/><path d="M14 3.5V8h4M10 12h6M10 15.5h6"/></svg></span>
+            <span class="list-row-body"><b>课堂纪要</b><span class="list-row-hint">查看课堂纪要与总结</span></span>
+            <span class="list-row-value">查看</span>
+            <span class="list-row-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span>
+          </button>
+        </div>
+        <h2 class="group-label" id="mine-messages-label">我的发言</h2>
+        <section id="mine-messages" class="mine-messages" aria-labelledby="mine-messages-label">
+          <p id="mine-messages-empty" class="empty-state mine-messages-empty" hidden>还没发出提问或随堂心得，在「现场」输入框说一句就会收进这里。</p>
+          <ul id="mine-messages-list" class="mine-message-list" role="list"></ul>
+        </section>
+        <p id="mine-empty" class="empty-state" hidden>本场暂无可查看内容。</p>
+        <p class="page-footnote" id="mine-footnote">名单由主持人从档案库导入</p>
+      </section>
+    </main>
+
+    <!-- 底部 Tab 栏（仅首页壳） -->
+    <nav class="tabbar" id="tabbar" role="tablist" aria-label="主要导航">
+      <button class="tab-btn" id="tab-live-btn" role="tab" aria-selected="true" aria-controls="tab-live" data-tab="live" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.2a.5.5 0 0 1-.8-.4V16A2.5 2.5 0 0 1 4 13.5v-7Z"/></svg>
+        <span>现场</span>
+      </button>
+      <button class="tab-btn" id="tab-minutes-btn" role="tab" aria-selected="false" aria-controls="tab-minutes" data-tab="minutes" type="button" tabindex="-1">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20V4a.5.5 0 0 1 .5-.5Z"/><path d="M14 3.5V8h4M10 12h6M10 15.5h6"/></svg>
+        <span>课堂纪要</span>
+      </button>
+      <button class="tab-btn" id="tab-class-btn" role="tab" aria-selected="false" aria-controls="tab-class" data-tab="class" type="button" tabindex="-1">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.2l2.3 2.3 4.7-4.9"/></svg>
+        <span>课堂</span>
+        <span id="tab-class-badge" class="tab-badge" hidden></span>
+      </button>
+      <button class="tab-btn" id="tab-mine-btn" role="tab" aria-selected="false" aria-controls="tab-mine" data-tab="mine" type="button" tabindex="-1">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8.2" r="3.4"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg>
+        <span>我的</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- 现场房间：全屏二级页（无 Tab 栏，输入框只在房间） -->
+  <section id="room-view" class="room-shell" aria-label="现场互动" hidden>
+    <header class="room-bar">
+      <button id="room-back" class="room-back" type="button" aria-label="返回首页">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1 id="room-title" class="room-title" tabindex="-1">现场互动</h1>
+      <p id="room-raise-bar" class="room-raise-bar" role="status" hidden></p>
+    </header>
+    <p id="live-banner" class="live-banner" role="status" hidden></p>
+    <div class="room-main" id="room-main">
+      <div class="room-content">
+        <div class="room-filter">
+          <div class="segmented" id="feed-filter" role="tablist" aria-label="现场排序">
+            <button type="button" role="tab" id="feed-latest-btn" aria-selected="true" data-filter="latest">最新</button>
+            <button type="button" role="tab" id="feed-hot-btn" aria-selected="false" data-filter="hot" tabindex="-1">热门</button>
+          </div>
+        </div>
+
+        <section id="live-panel" class="feed-panel" aria-label="最新互动">
+          <ol id="live-feed" class="live-feed" role="list"></ol>
+          <p id="live-empty" class="empty-state">还没有互动，发出第一条提问或心得吧。</p>
+          <button id="live-unseen" class="new-pill" type="button" hidden></button>
+        </section>
+
+        <section id="hot-panel" class="feed-panel" aria-label="热门" hidden>
+          <h2 class="hot-section-title">热门问题</h2>
+          <div id="frequent-main-wrap" class="frequent-main-wrap" hidden>
+            <ol id="frequent-main-list" class="question-list" role="list"></ol>
+          </div>
+          <p id="hot-empty" class="empty-state" hidden>还没有高频提问，等大家的提问被更多同学点赞后会出现。</p>
+          <h2 class="hot-section-title">热门心得</h2>
+          <div id="hot-reflections-wrap" class="hot-reflections-wrap" hidden>
+            <ol id="hot-reflection-list" class="question-list" role="list"></ol>
+          </div>
+          <p id="hot-reflections-empty" class="empty-state" hidden>还没有热门心得，给喜欢的心得点个赞吧。</p>
+        </section>
+      </div>
+    </div>
+    <form id="question-form" class="composer" autocomplete="off">
+      <div class="composer-box">
+        <textarea id="question" rows="1" maxlength="500" enterkeyhint="send" placeholder="提问或分享心得…" aria-label="提问或分享心得"></textarea>
+        <button id="send-question" class="send" type="submit" disabled aria-label="发送">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 11.5 20.5 4l-7.5 16.5-2.8-7.2-6.7-1.8z"/><path d="m10.2 13.3 5-5"/></svg>
+        </button>
+        <button id="raise-hand" class="raise-hand" type="button" aria-pressed="false" aria-label="举手提问" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
+          <span id="raise-label" class="raise-label" hidden></span>
+        </button>
+      </div>
+      <div class="composer-foot">
+        <span id="question-length" class="composer-count" hidden aria-hidden="true"></span>
+        <p id="send-status" class="form-status composer-status" role="status" hidden></p>
+      </div>
+    </form>
+  </section>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- 新作业提醒：发布新作业后浮在页面顶部，点「去提交」直达随堂作业抽屉 -->
+  <div id="classwork-alert" class="classwork-alert" role="status" aria-live="polite" hidden>
+    <span class="classwork-alert-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M5 4.5h14v15H5zM8.5 9h7M8.5 12.5h7M8.5 16h4"/></svg>
+    </span>
+    <div class="classwork-alert-body">
+      <p class="classwork-alert-title">有新作业待提交</p>
+      <p id="classwork-alert-text" class="classwork-alert-text"></p>
+    </div>
+    <button id="classwork-alert-open" class="classwork-alert-action" type="button">去提交</button>
+    <button id="classwork-alert-close" class="classwork-alert-close" type="button" aria-label="关闭新作业提醒">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+
+  <!-- 底部抽屉：随堂作业 -->
+  <dialog id="classwork-sidebar" class="full-panel" aria-labelledby="classwork-drawer-title">
+    <header class="panel-head">
+      <h2 id="classwork-drawer-title" tabindex="-1">随堂作业</h2>
+      <button id="classwork-close" class="panel-close" type="button" aria-label="关闭随堂作业">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <div class="panel-body">
+      <section id="classwork" class="drawer-section" hidden>
+        <div id="classwork-bound" hidden>
+          <section id="classwork-assignments" class="classwork-assignments" aria-labelledby="classwork-assignments-heading" hidden>
+            <div class="classwork-assignments-head">
+              <h3 id="classwork-assignments-heading">本场作业</h3>
+              <span id="classwork-assignments-count" class="classwork-assignments-count" hidden></span>
+            </div>
+            <ul id="classwork-assignment-list" class="classwork-assignment-list" role="list"></ul>
+          </section>
+          <form id="classwork-submit">
+            <div id="classwork-question" class="classwork-question" hidden>
+              <h3 id="classwork-question-title"></h3>
+              <p id="classwork-question-instructions"></p>
+            </div>
+            <div id="classwork-title-field" class="classwork-field">
+              <label for="classwork-title">作业标题</label>
+              <input type="text" id="classwork-title" maxlength="120" autocomplete="off" required>
+            </div>
+            <div class="classwork-field">
+              <label for="classwork-body">作业正文</label>
+              <textarea id="classwork-body" rows="5" maxlength="4000" required></textarea>
+            </div>
+            <div id="classwork-draft-change" hidden>
+              <p id="classwork-draft-notice" class="form-status muted" role="status"></p>
+              <div class="participant-drawer-actions">
+                <button id="classwork-use-draft" type="button">使用保留的草稿</button>
+                <button id="classwork-clear-draft" type="button">清空草稿</button>
+              </div>
+            </div>
+            <p id="classwork-pending" class="form-status muted" hidden></p>
+            <div class="form-actions"><button id="classwork-submit-button" type="submit" disabled>提交作业</button></div>
+          </form>
+          <section class="classwork-history" aria-labelledby="classwork-history-heading">
+            <h3 id="classwork-history-heading">我的作业</h3>
+            <p id="classwork-list-status" class="muted" role="status" hidden></p>
+            <ol id="classwork-list" class="question-list" role="list"></ol>
+            <button id="classwork-list-retry" type="button" hidden>重试读取作业</button>
+            <nav id="classwork-pages" class="form-actions" aria-label="我的作业分页" hidden>
+              <button id="classwork-previous" type="button" disabled>上一页</button>
+              <span id="classwork-page-number" class="muted" role="status"></span>
+              <button id="classwork-next" type="button" disabled>下一页</button>
+            </nav>
+          </section>
+        </div>
+        <p id="classwork-status" class="form-status" role="status" hidden></p>
+      </section>
+    </div>
+  </dialog>
+
+  <!-- 底部抽屉：发布作业卡 -->
+  <dialog id="admin-sidebar" class="full-panel" aria-labelledby="admin-heading">
+    <header class="panel-head">
+      <h2 id="admin-heading" tabindex="-1">发布作业卡</h2>
+      <button id="admin-close" class="panel-close" type="button" aria-label="关闭发布作业卡">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <div class="panel-body">
+      <p id="admin-status" class="muted" role="status" hidden></p>
+      <section id="admin-current" class="drawer-section" hidden>
+        <h3 class="archive-block-title">已发布作业卡</h3>
+        <ul id="admin-publication-list" class="admin-publication-list" role="list"></ul>
+      </section>
+      <form id="admin-form" class="participant-learner-form" aria-labelledby="admin-form-title">
+        <h3 id="admin-form-title">发布新作业卡</h3>
+        <div class="classwork-field">
+          <label for="admin-title">题目</label>
+          <input type="text" id="admin-title" maxlength="120" autocomplete="off" required>
+        </div>
+        <div class="classwork-field">
+          <label for="admin-instructions">作业要求</label>
+          <textarea id="admin-instructions" rows="5" maxlength="4000" required></textarea>
+        </div>
+        <div class="form-actions"><button id="admin-publish" type="submit" disabled>发布作业</button></div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- 底部抽屉：学习生 -->
+  <dialog id="learner-sidebar" class="full-panel" aria-labelledby="learner-title">
+    <header class="panel-head">
+      <h2 id="learner-title" tabindex="-1">学习生</h2>
+      <button id="learner-close" class="panel-close" type="button" aria-label="关闭学习生">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <div class="panel-body">
+      <p id="learner-status" class="muted" role="status" hidden></p>
+      <form id="learner-form" class="participant-learner-form" aria-labelledby="learner-form-title" hidden>
+        <h3 id="learner-form-title">学、习、生</h3>
+        <p id="learner-profile-status" class="muted" role="status" hidden></p>
+        <button id="learner-profile-retry" type="button" hidden>重试读取</button>
+        <div id="learner-fields" hidden>
+          <div class="classwork-field">
+            <label for="learner-learned">学｜学到了什么</label>
+            <textarea id="learner-learned" rows="3" maxlength="1000"></textarea>
+          </div>
+          <div class="classwork-field">
+            <label for="learner-acquired">习｜习得了什么</label>
+            <textarea id="learner-acquired" rows="3" maxlength="1000"></textarea>
+          </div>
+          <div class="classwork-field">
+            <label for="learner-reflection">生｜学习感受</label>
+            <textarea id="learner-reflection" rows="3" maxlength="1000"></textarea>
+          </div>
+          <div id="learner-review" hidden>
+            <p>当前已保存的版本</p>
+            <dl id="learner-review-values" class="student-profile-fields"></dl>
+            <button id="learner-keep-draft" type="button">保留草稿继续编辑</button>
+          </div>
+          <div class="form-actions">
+            <button id="learner-submit" type="submit" disabled>保存学习生</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- ============ 身份门：全屏进入页 ============ -->
+  <dialog id="identity-sidebar" class="identity-gate" aria-labelledby="identity-heading">
+    <div class="gate-inner">
+      <header class="gate-top">
+        <span class="gate-brand">mylubaobao<span>课堂互动</span></span>
+        <span class="gate-live" id="gate-live" data-phase="draft"><i aria-hidden="true"></i><b id="gate-live-text">等待上课</b></span>
+      </header>
+
+      <div class="gate-hero">
+        <p class="gate-topic" id="gate-meeting-title">会议互动</p>
+        <h1 id="identity-heading" tabindex="-1">找到你的名字</h1>
+        <p class="gate-sub" id="gate-speaker" hidden></p>
+      </div>
+
+      <div class="gate-card">
+        <div id="gate-form-screen">
+          <label class="sr-only" for="identity-name">你的姓名</label>
+          <div class="gate-input-wrap">
+            <input id="identity-name" type="text" maxlength="24" autocomplete="name" placeholder="输入姓名查找" aria-describedby="gate-result">
+            <button id="gate-clear" class="gate-clear" type="button" aria-label="清空" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </div>
+          <div id="gate-result" class="gate-result" aria-live="polite"></div>
+        </div>
+
+        <div id="gate-done-screen" class="gate-done" hidden>
+          <div class="gate-check"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+          <h2>已确认身份</h2>
+          <p class="gate-done-who"><b id="gate-done-name"></b> · <span id="gate-done-class"></span></p>
+          <p class="gate-going"><span class="gate-going-dot" aria-hidden="true"></span>正在进入课堂…</p>
+        </div>
+      </div>
+
+      <p class="gate-foot" id="gate-foot">名单由主持人从档案库导入</p>
+      <button id="identity-close" class="gate-close" type="button" aria-label="关闭" hidden>关闭</button>
+    </div>
+  </dialog>
+
+  <!-- 兼容旧脚本引用的隐藏节点（仅维持接口，不参与新版页面展示）。 -->
+  <div hidden>
+    <section id="questions" class="section questions-section" hidden>
+      <div class="section-head">
+        <h2 id="questions-title">现场提问</h2>
+        <span class="section-side"><b id="question-count">0</b> 条 · 按时间</span>
+      </div>
+      <ol id="question-list" class="question-list" role="list"></ol>
+      <p id="questions-empty" class="empty-state">还没有提问，来问第一个问题。</p>
+    </section>
+    <button id="minutes-open"></button>
+    <dialog id="minutes-sidebar" hidden><button id="minutes-close"></button><div id="minutes-legacy"></div></dialog>
+    <button id="frequent-open"></button>
+    <dialog id="frequent-sidebar" hidden>
+      <button id="frequent-close"></button><h2 id="frequent-title"></h2><p id="frequent-status"></p>
+      <ul id="frequent-groups"></ul>
+      <nav id="frequent-pages"><button id="frequent-prev"></button><span id="frequent-page-number"></span><button id="frequent-next"></button></nav>
+    </dialog>
+    <span id="question-length-mirror"></span>
+  </div>
+</body>
+</html>

@@ -1,0 +1,174 @@
+.admin-login {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: var(--space-5);
+  background: var(--page);
+}
+
+.admin-login-card {
+  display: flex;
+  flex-direction: column;
+  width: min(320px, 100%);
+  padding: 28px 24px 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+
+.admin-login-mark {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-md);
+  background: var(--blue);
+  color: var(--on-blue);
+}
+.admin-login-mark .icon { width: 19px; height: 19px; }
+
+.admin-login-title { margin-top: 16px; }
+.admin-login-title h1 { font-size: 19px; line-height: 26px; font-weight: 600; }
+.admin-login-title p { margin-top: 2px; font-size: var(--font-size-small); color: var(--t3); }
+
+.admin-login-fields { display: grid; gap: 12px; margin-top: 20px; }
+.admin-login-field { display: grid; gap: 6px; }
+.admin-login-field > span { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--t2); font-size: 12px; font-weight: 500; }
+.admin-login-field em { font-style: normal; font-weight: 400; color: var(--t3); }
+.admin-login-pwd { position: relative; }
+.admin-login-pwd .field { padding-inline-end: 40px; }
+.admin-login-pwd .icon-btn { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; }
+
+.admin-login-error {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--danger-line);
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
+}
+
+.admin-login-submit {
+  justify-content: center;
+  width: 100%;
+  height: 36px;
+  margin-top: 18px;
+  border-radius: var(--r-md);
+  font-size: 13.5px;
+}
+
+/* 讲台配对：6 位码放大居中，便于在投影设备上输入 */
+.stage-pair-input {
+  height: 44px;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  text-indent: 0.28em;
+  font-variant-numeric: tabular-nums;
+}
+.admin-login-hint { margin-top: 12px; font-size: var(--font-size-small); line-height: var(--line-height-small); }
+.admin-login-switch {
+  margin-top: 10px;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--t2);
+  font-size: var(--font-size-small);
+  text-align: center;
+  cursor: pointer;
+}
+.admin-login-switch:hover { color: var(--t1); text-decoration: underline; }
+.admin-login-switch:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: var(--r-sm); }
+
+.admin-login-back {
+  align-self: flex-start;
+  margin: -10px 0 12px -6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--t2);
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+.admin-login-back:hover { color: var(--t1); background: var(--surface-2); }
+.admin-login-back:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+/* ---- 身份选择首屏：管理人员 / 主讲人 两张卡片 ---- */
+.identity-shell {
+  width: min(620px, 100%);
+  padding: 32px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+.identity-head { display: flex; align-items: center; gap: 12px; }
+.identity-head h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: .01em; }
+.identity-head p { margin-top: 1px; font-size: var(--font-size-small); color: var(--t3); }
+.identity-options {
+  list-style: none;
+  margin: 24px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.identity-options li { display: flex; }
+.identity-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 180px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  color: var(--t1);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .16s ease, background-color .16s ease;
+}
+.identity-card:hover { border-color: var(--blue-line); background: color-mix(in srgb, var(--blue) 4%, var(--surface)); }
+.identity-card:active { background: color-mix(in srgb, var(--blue) 8%, var(--surface)); }
+.identity-card:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.identity-card-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-md);
+  background: var(--blue-soft);
+  color: var(--blue-text);
+}
+.identity-card-icon .icon { width: 18px; height: 18px; }
+.identity-card-title { margin-top: 12px; font-size: 16px; line-height: 24px; font-weight: 600; }
+.identity-card-sub { font-size: 12px; line-height: 18px; color: var(--t3); }
+.identity-card-detail { flex: 1; margin-top: 6px; font-size: 13px; line-height: 20px; color: var(--t2); }
+.identity-card-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 14px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--blue-text);
+}
+.identity-card-action .icon { width: 14px; height: 14px; transition: transform .16s ease; }
+.identity-card:hover .identity-card-action .icon { transform: translateX(2px); }
+@media (max-width: 560px) {
+  .identity-shell { padding: 24px 18px; }
+  .identity-options { grid-template-columns: 1fr; }
+  .identity-card { min-height: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .identity-card, .identity-card-action .icon { transition: none; }
+}

@@ -1,0 +1,17 @@
+/* 发言人真实头像：透明软胶手办头像，尺寸跟随字号（1em），不描边、不加渐变。 */
+.speaker-avatar {
+  display: block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  object-fit: contain;
+  object-position: center;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.speaker-avatar-bot {
+  background: color-mix(in srgb, var(--blue, #2563eb) 10%, transparent);
+}

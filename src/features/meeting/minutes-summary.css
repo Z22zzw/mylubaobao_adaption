@@ -1,0 +1,365 @@
+/* ===== 杂志正文层级 =====
+ * 眉题 → 主标题 → 导语 → 议题（组名 / 结论 / 思考 / 出处）→ 金句。
+ * 层级只由三件事建立：字号级差（相邻 ≥18%）、两档字重、组间距 vs 行间距。
+ * 全文一个颜色（var(--t1)），不靠色块、不加装饰横线；没有错峰延迟，内容一到即上屏。
+ * 内部全部用 em，基准由 --ms-base 决定：分栏 12px、常规 13px、投影放大到 clamp。
+ * 于是画布与档案库、小屏与大屏共用同一套比例，只是整体缩放。 */
+
+.ms-doc {
+  --ms-base: 13px;
+  display: grid;
+  gap: 1.08em;
+  min-width: 0;
+  font-size: var(--ms-base);
+  color: var(--ink, currentColor);
+}
+
+/* 主标题：全场唯一的重字重层级，作为第一视觉锚点。 */
+.ms-lead {
+  margin: 0;
+  font-size: 1.31em;
+  font-weight: 700;
+  line-height: 1.28;
+  letter-spacing: -.01em;
+  overflow-wrap: anywhere;
+}
+
+/* 导语：结论先行的一句补充，常规字重、字号降一级，与主标题拉开明显台阶。 */
+.ms-deck {
+  margin: -.46em 0 0;
+  font-size: .96em;
+  font-weight: 400;
+  line-height: 1.62;
+  opacity: .78;
+  overflow-wrap: anywhere;
+}
+
+/* 议题区：组与组之间的间距远大于组内行距，层级由空白承担，不用分隔线。 */
+.ms-topics { display: grid; gap: 1.4em; min-width: 0; }
+.ms-topic { display: grid; gap: .38em; min-width: 0; }
+
+/* 组名：编号悬挂在左、名称紧随，字号小、字距略开，起定位作用而不是抢标题。 */
+.ms-topic-head {
+  display: grid;
+  grid-template-columns: 1.9em minmax(0, 1fr);
+  align-items: baseline;
+  margin: 0;
+  font-size: .85em;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.ms-topic-no {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .02em;
+  opacity: .38;
+}
+.ms-topic-name {
+  letter-spacing: .04em;
+  opacity: .82;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 一条观点：结论（中字重）→ 数据细节 → 思考 → 出处，四层依次降级。 */
+.ms-point { display: grid; gap: .23em; min-width: 0; }
+.ms-claim {
+  margin: 0;
+  font-size: 1em;
+  font-weight: 500;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.ms-detail {
+  margin: 0;
+  font-size: .96em;
+  font-weight: 400;
+  line-height: 1.6;
+  opacity: .72;
+  overflow-wrap: anywhere;
+}
+/* 思考层：前置一个细箭头，明确「这不是复述，而是推断」。 */
+.ms-insight {
+  margin: .08em 0 0;
+  position: relative;
+  padding-left: 1.1em;
+  font-size: .96em;
+  font-weight: 400;
+  line-height: 1.6;
+  opacity: .86;
+  overflow-wrap: anywhere;
+}
+.ms-insight::before {
+  content: '';
+  position: absolute;
+  left: .1em;
+  top: .58em;
+  width: .42em;
+  height: .06em;
+  background: currentColor;
+  opacity: .5;
+}
+
+/* 出处：一行时间 + 短引文，超长省略；不看颜色，靠字号与缩进降为注脚。 */
+.ms-refs {
+  margin: .15em 0 0;
+  display: flex;
+  gap: .5em;
+  min-width: 0;
+  font-size: .81em;
+  font-weight: 400;
+  line-height: 1.45;
+  opacity: .52;
+}
+.ms-ref {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .4em;
+  min-width: 0;
+  max-width: 100%;
+}
+.ms-ref-at { font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+.ms-ref-quote {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 金句：块级强调——浅纸灰底 + 左侧 2px 蓝条，不用引号图形堆叠，投影远看也能识别。 */
+.ms-quote {
+  margin: .3em 0 .1em;
+  padding: .5em .72em .52em .82em;
+  border-left: 2px solid var(--blue, #2563eb);
+  border-radius: 0 .32em .32em 0;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  font-size: .96em;
+  font-weight: 500;
+  font-style: normal;
+  line-height: 1.62;
+  overflow-wrap: anywhere;
+}
+.ms-quote cite {
+  display: block;
+  margin-top: .28em;
+  font-size: .8em;
+  font-weight: 400;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  opacity: .5;
+}
+
+/* 档案库/纪要面板：静态渲染。 */
+.minutes-summary { display: block; }
+.minutes-summary-compact .ms-doc { gap: .85em; }
+
+/* 画布投影：整屏一次性淡入（160ms），不逐条错峰——内容一到即可读。 */
+.ms-doc.is-animated { animation: ms-appear 160ms ease-out both; }
+@keyframes ms-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ms-doc.is-animated { animation: none; }
+}
+
+
+/* ===== 课堂总结（文档式）：本堂总结 → 核心摘要 → 阶段回顾 → 课堂原话 → 课后行动 → 待确认 → 来源说明 ===== */
+.ms-class-doc { gap: 1.15em; }
+.ms-class-head { display: grid; gap: .42em; }
+.ms-eyebrow {
+  margin: 0;
+  font-size: .8em;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: .14em;
+  color: var(--blue-text, var(--blue, #2563eb));
+  opacity: .86;
+}
+.ms-class-section {
+  display: grid;
+  gap: .52em;
+  min-width: 0;
+  padding-top: .92em;
+  border-top: 1px solid color-mix(in srgb, currentColor 11%, transparent);
+}
+/* 收口状态行：阶段版已可读，导语正在整理；导语逐行到达后与其余内容一并呈现。 */
+.ms-class-pending {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: .5em;
+  font-size: .86em;
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: .01em;
+  color: var(--t2);
+  opacity: .68;
+}
+.ms-section-label {
+  margin: 0;
+  font-size: .79em;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: .12em;
+  opacity: .5;
+}
+.ms-key-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .44em;
+}
+.ms-key-list li {
+  display: flex;
+  align-items: baseline;
+  gap: .6em;
+  min-width: 0;
+}
+.ms-key-no {
+  flex: none;
+  min-width: 1em;
+  font-size: .82em;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--blue-text, var(--blue, #2563eb));
+  opacity: .9;
+}
+.ms-key-list p {
+  margin: 0;
+  min-width: 0;
+  font-size: 1em;
+  font-weight: 500;
+  line-height: 1.62;
+  overflow-wrap: anywhere;
+}
+.ms-phase-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .95em;
+}
+.ms-phase-item { display: grid; gap: .26em; min-width: 0; }
+.ms-phase-top {
+  display: flex;
+  align-items: baseline;
+  gap: .55em;
+  min-width: 0;
+}
+.ms-phase-no {
+  flex: none;
+  font-size: .8em;
+  font-weight: 650;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .02em;
+  color: var(--blue-text, var(--blue, #2563eb));
+  opacity: .86;
+}
+.ms-phase-title {
+  margin: 0;
+  min-width: 0;
+  font-size: 1.02em;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: .01em;
+}
+.ms-phase-range {
+  flex: none;
+  margin-left: auto;
+  font-size: .78em;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .01em;
+  opacity: .45;
+  white-space: nowrap;
+}
+.ms-phase-conclusion {
+  margin: 0;
+  font-size: .98em;
+  font-weight: 500;
+  line-height: 1.62;
+  overflow-wrap: anywhere;
+}
+.ms-phase-points {
+  list-style: none;
+  margin: .04em 0 0;
+  padding: 0;
+  display: grid;
+  gap: .2em;
+}
+.ms-phase-points li {
+  display: flex;
+  align-items: baseline;
+  gap: .5em;
+  min-width: 0;
+  font-size: .93em;
+  line-height: 1.55;
+}
+.ms-phase-at {
+  flex: none;
+  min-width: 2.7em;
+  font-size: .82em;
+  font-variant-numeric: tabular-nums;
+  opacity: .55;
+}
+.ms-phase-text { min-width: 0; overflow-wrap: anywhere; opacity: .86; }
+.ms-phase-quote {
+  margin: .12em 0 0;
+  padding: .26em 0 .28em .7em;
+  border-left: 2px solid color-mix(in srgb, var(--blue, #2563eb) 58%, transparent);
+  font-size: .93em;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  opacity: .92;
+}
+.ms-phase-quote cite {
+  margin-left: .5em;
+  font-style: normal;
+  font-size: .8em;
+  font-variant-numeric: tabular-nums;
+  opacity: .55;
+  white-space: nowrap;
+}
+.ms-quote-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .58em;
+}
+.ms-quote-list .ms-quote { margin: 0; }
+.ms-plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .34em;
+}
+.ms-plain-list li {
+  position: relative;
+  padding-left: 1em;
+  font-size: .96em;
+  line-height: 1.62;
+  overflow-wrap: anywhere;
+}
+.ms-plain-list li::before {
+  content: '';
+  position: absolute;
+  left: .1em;
+  top: .66em;
+  width: .32em;
+  height: .32em;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .45;
+}
+.ms-source {
+  margin: .25em 0 0;
+  font-size: .76em;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: .02em;
+  opacity: .42;
+}

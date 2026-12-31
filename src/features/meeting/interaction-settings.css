@@ -1,0 +1,175 @@
+/* 控台面板里的互动 / 作业设置共用行样式（原设置页拆分而来）。 */
+.settings-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line-2);
+  overflow-wrap: anywhere;
+}
+
+.settings-row > :not(.switch) {
+  min-width: 0;
+}
+
+.settings-row:last-child {
+  border-bottom: 0;
+}
+
+.interaction-setting + .interaction-setting {
+  border-block-start: 1px solid var(--line);
+}
+
+.interaction-setting.settings-row,
+.interaction-setting > .settings-row {
+  border-bottom: 0;
+}
+
+.interaction-setting:not(.settings-row) {
+  display: flow-root;
+}
+
+.interaction-setting:not(.settings-row) > :not(.settings-row) {
+  margin-block-end: var(--space-4);
+}
+
+.interaction-setting-status {
+  margin-inline-start: auto;
+  text-align: end;
+}
+
+.interaction-interface {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.interaction-interface label {
+  display: grid;
+  gap: var(--space-2);
+  min-width: min(100%, 220px);
+  max-width: 100%;
+}
+
+.interaction-classwork-options {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.interaction-classwork-options .interaction-interface label {
+  min-width: 0;
+}
+
+.interaction-classwork-options .interaction-interface select {
+  max-width: min(100%, 32rem);
+}
+
+.interaction-classwork-publication {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+
+.interaction-classwork-publication label {
+  display: grid;
+  width: 100%;
+  gap: var(--space-2);
+}
+
+.interaction-classwork-publication textarea {
+  resize: vertical;
+}
+
+.interaction-classwork-publication p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.classwork-published {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.classwork-published-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.classwork-published-item {
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md, 12px);
+  background: var(--surface-2, transparent);
+}
+
+.classwork-published-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.classwork-published-head p {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.classwork-published-head button {
+  flex: none;
+}
+
+.interaction-join-details {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.interaction-join-info {
+  display: grid;
+  gap: var(--space-1);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.interaction-join-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.interaction-join-row .btn {
+  flex: none;
+}
+
+.interaction-settings-qr {
+  display: block;
+  flex: none;
+  width: 112px;
+  height: 112px;
+  border-radius: var(--r-sm);
+  background: #fff;
+}
+
+.interaction-join-link {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: block;
+  color: var(--blue-text);
+  text-decoration: underline;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 650px) {
+  .settings-row {
+    gap: var(--space-2);
+  }
+}

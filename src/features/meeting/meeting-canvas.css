@@ -1,0 +1,799 @@
+.meeting-canvas.live-canvas { position: relative; display: block; overflow: hidden; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+.canvas-plane { position: absolute; inset: 0 auto auto 0; transform-origin: top left; background-position: center; background-size: cover; }
+.canvas-node { position: absolute; }
+.canvas-node[data-selected='true'] { z-index: 2; }
+/* 节点内容是查询容器：宽度变化时内部用 @container 重排；overflow 仅作跨模块兜底，
+   正常情况下内容靠折行/换行适配，不会被粗暴裁掉。字号由 style.size 固定，不随宽度变化。 */
+.canvas-node-content {
+  position: absolute; inset: 0; overflow: hidden; line-height: 1.3;
+  container-type: inline-size; container-name: nodebox;
+  min-width: 0; min-height: 0;
+}
+.canvas-module-placeholder, .canvas-module-text, .canvas-clock {
+  width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center;
+  padding: 8px 14px; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.canvas-module-placeholder { align-items: center; text-align: center; opacity: .72; }
+.canvas-module-placeholder .icon { width: 1.15em; height: 1.15em; margin-bottom: 6px; }
+/* 标题：前导竖线 + 文字，随节点字号缩放；字重跟随统一设置加粗一档。 */
+.canvas-node[data-module='title'] .canvas-module-text {
+  flex-direction: row; align-items: center; justify-content: flex-start; gap: .5em;
+  font-weight: var(--node-weight-strong, 700);
+}
+.canvas-node[data-module='title'] .canvas-module-text::before {
+  content: ''; flex: none; width: .09em; height: 1.4em; border-radius: .2em; background: currentColor;
+}
+.canvas-title-bar { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: .6em; flex-wrap: wrap; }
+.canvas-title-bar > span { min-width: 0; flex: 1 1 8em; overflow-wrap: anywhere; }
+.canvas-title-badge {
+  flex: none; font-style: normal; font-size: .42em; font-weight: 500; line-height: 1;
+  padding: .42em .9em; border: 1px solid currentColor; border-radius: 99em; opacity: .8; white-space: nowrap;
+}
+.canvas-title-badge[data-phase='paused'], .canvas-title-badge[data-phase='ended'] { opacity: .5; }
+/* 倒计时：标签在上、数字在下，数字等宽强调。 */
+.canvas-clock { align-items: center; gap: .25em; }
+.canvas-clock span { font-size: .62em; opacity: .62; }
+.canvas-clock strong { font-size: 1.8em; font-weight: var(--node-weight-strong, 700); line-height: 1.05; font-variant-numeric: tabular-nums; }
+/* 超时提醒：红色 + 慢速闪烁（约 1.2s 一轮），仅在会议进行中到点后出现。 */
+.canvas-clock.is-overtime span, .canvas-clock.is-overtime strong,
+.info-clock.is-overtime span, .info-clock.is-overtime strong { color: var(--danger); opacity: 1; }
+.canvas-clock.is-overtime strong, .info-clock.is-overtime strong { animation: countdown-overtime 1.2s ease-in-out infinite; }
+@keyframes countdown-overtime { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) {
+  .canvas-clock.is-overtime strong, .info-clock.is-overtime strong { animation: none; }
+}
+/* 高频问题：对齐 H5 稿——顶部小标签 + 实心/空心圆点 + 问题 + N 人关注，逐条淡入。 */
+.canvas-question-board {
+  position: absolute;
+  inset: max(min(.12em, 6%), var(--text-corner-inset, 0px)) max(min(.5em, 9%), var(--text-corner-inset, 0px));
+  display: grid; grid-template-rows: auto minmax(0, 1fr); gap: .45em; overflow: hidden;
+}
+.canvas-question-section { min-height: 0; overflow: hidden; }
+.question-section { flex: 0 1 auto; max-height: 30%; }
+.question-section .canvas-question-list { overflow-y: auto; }
+/* 高频问题与会议纪要共用同一套排版尺度：以默认正文 36px 为基准（--type-scale=1），
+   随节点的字号设置等比缩放；定义在节点内容层，内嵌整卡与自定义节点共用同一份变量。 */
+.canvas-node-content {
+  --board-title: calc(15px * var(--type-scale, 1));
+  --board-text: calc(16px * var(--type-scale, 1));
+  --board-meta: calc(13px * var(--type-scale, 1));
+}
+/* 模块小标题统一字号/字重/透明度：高频问题、会议纪要共用同一层级。 */
+.canvas-question-head, .minutes-board-head {
+  display: flex; align-items: center; gap: .4em; flex: none;
+  font-size: var(--board-title); line-height: 1.3;
+  font-weight: var(--node-weight-strong, 700); opacity: .66; letter-spacing: .02em; white-space: nowrap;
+}
+/* 会后总结标题行右侧控件组：朗读 + 展开。不冒泡到节点拖动。 */
+.minutes-board-actions { margin-left: auto; display: inline-flex; align-items: center; gap: .4em; }
+/* 标题行内层级：标题字重 + 状态胶囊 / AI 标识各用轻量文字，控件对齐右侧。 */
+.minutes-board-head { opacity: 1; }
+.minutes-board-title { font-weight: var(--node-weight-strong, 700); opacity: .7; letter-spacing: .02em; white-space: nowrap; }
+.minutes-ai-tag {
+  flex: none; font-size: var(--board-meta); font-weight: 500; line-height: 1.5; letter-spacing: .02em;
+  padding: 0 .5em; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 999px;
+  opacity: .58; white-space: nowrap;
+}
+.minutes-status {
+  flex: none; display: inline-flex; align-items: center; gap: .3em;
+  font-size: var(--board-meta); font-weight: 500; line-height: 1.5; letter-spacing: .02em;
+  opacity: .6; white-space: nowrap;
+}
+.minutes-status i { width: .44em; height: .44em; border-radius: 50%; background: currentColor; opacity: .5; }
+.minutes-status[data-status='recording'] { color: var(--blue-text, var(--blue, #2563eb)); opacity: .92; }
+.minutes-status[data-status='recording'] i { background: currentColor; opacity: 1; animation: minutes-status-pulse 1.8s ease-in-out infinite; }
+.minutes-status[data-status='paused'] i { border-radius: 1px; }
+.minutes-status[data-status='ended'] { opacity: .5; }
+@keyframes minutes-status-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.82); } }
+.minutes-board-head > .minutes-expand-toggle,
+.minutes-board-head > .canvas-minutes-speech { margin-left: auto; }
+.minutes-board-head > .canvas-minutes-speech + .minutes-expand-toggle { margin-left: 0; }
+/* 编辑态里整节点选择层盖住内容：让纪要内容层抬到选择层之上，但除操作区外不拦截指针，
+   这样拖动/选中仍可用，而朗读/展开按钮在结束态也能点到。 */
+.canvas-node[data-module='minutes']:has(.canvas-node-target) .canvas-node-content { z-index: 2; pointer-events: none; }
+.canvas-node[data-module='minutes']:has(.canvas-node-target) .minutes-board-actions { pointer-events: auto; }
+.minutes-expand-toggle {
+  display: inline-flex; align-items: center; gap: .28em;
+  min-height: 1.9em; padding: .22em .68em .22em .56em;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 999px;
+  background: transparent; color: inherit; font: inherit; font-size: .95em; font-weight: 500;
+  cursor: pointer; opacity: .86; white-space: nowrap;
+  transition: opacity var(--motion-fast, 120ms) ease, transform var(--motion-fast, 120ms) var(--ease-standard, ease),
+    background-color var(--motion-fast, 120ms) ease;
+}
+.minutes-expand-toggle svg { width: 1.05em; height: 1.05em; flex: none; }
+.minutes-expand-toggle:hover { opacity: 1; background: color-mix(in srgb, currentColor 6%, transparent); }
+.minutes-expand-toggle:active { transform: scale(.95); }
+.minutes-expand-toggle:focus-visible { outline: 2px solid var(--blue, #2563eb); outline-offset: 2px; }
+.minutes-expand-toggle[aria-expanded='true'] { background: color-mix(in srgb, currentColor 7%, transparent); }
+/* 会后总结的朗读控件：随画布 em 缩放，放在标题行右侧；不改变会议进行中的任何行为。 */
+.canvas-minutes-speech { margin-left: auto; position: relative; display: inline-flex; align-items: center; }
+.minutes-board-actions .canvas-minutes-speech { margin-left: 0; }
+.canvas-minutes-speech > button {
+  display: inline-flex; align-items: center; gap: .3em;
+  min-height: 1.9em; padding: .22em .66em .22em .54em;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 999px;
+  background: transparent; color: inherit; font: inherit; font-size: .95em; font-weight: 500;
+  cursor: pointer; opacity: .88; white-space: nowrap;
+  transition: opacity var(--motion-fast, 120ms) ease, transform var(--motion-fast, 120ms) var(--ease-standard, ease),
+    background-color var(--motion-fast, 120ms) ease;
+}
+.canvas-minutes-speech > button:hover:not(:disabled) { opacity: 1; background: color-mix(in srgb, currentColor 6%, transparent); }
+.canvas-minutes-speech > button:active:not(:disabled) { transform: scale(.95); }
+.canvas-minutes-speech > button:focus-visible { outline: 2px solid var(--blue, #2563eb); outline-offset: 2px; }
+.canvas-minutes-speech > button:disabled { opacity: .5; cursor: default; }
+.canvas-minutes-speech > button[data-state='speaking'],
+.canvas-minutes-speech > button[data-state='busy'] {
+  border-color: var(--blue, #2563eb); color: var(--blue-text, var(--blue, #2563eb)); opacity: 1;
+  background: color-mix(in srgb, var(--blue, #2563eb) 7%, transparent);
+}
+.canvas-minutes-speech > button > span:not(.speech-bars) { font-size: .95em; }
+.speech-icon { width: .95em; height: .95em; flex: none; }
+.speech-bars { display: inline-flex; align-items: center; gap: .14em; height: .92em; flex: none; }
+.speech-bars i {
+  width: .14em; height: 100%; border-radius: 1px; background: currentColor;
+  animation: speech-bar 600ms ease-in-out infinite;
+}
+.speech-bars i:nth-child(2) { animation-delay: 140ms; }
+.speech-bars i:nth-child(3) { animation-delay: 280ms; }
+@keyframes speech-bar {
+  0%, 100% { transform: scaleY(.45); opacity: .55; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+.canvas-minutes-speech > em {
+  position: absolute; top: 100%; right: 0; margin-top: .3em;
+  font-style: normal; font-size: .85em; color: var(--danger); white-space: nowrap;
+}
+.canvas-question-list {
+  list-style: none; margin: 0; padding: 0; width: 100%; min-height: 0;
+  display: flex; flex-direction: column; justify-content: center; gap: .24em; overflow: hidden;
+}
+.canvas-question-list li {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  gap: .35em; font-size: var(--board-text); line-height: 1.35;
+  min-width: 0; animation: minutes-node-in .3s ease both;
+}
+/* 模块空态：静态呈现，无动画、无示例数据。 */
+.canvas-question-empty, .minutes-empty {
+  min-height: 0; display: flex; align-items: center; justify-content: center;
+  font-size: var(--board-text); opacity: .5; letter-spacing: .02em; text-align: center;
+  overflow-wrap: anywhere;
+}
+.minutes-empty { grid-row: 2 / -1; color: var(--t3); opacity: .72; }
+.canvas-question-dot {
+  flex: none; width: .62em; height: .62em; border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, currentColor 48%, transparent);
+}
+.canvas-question-list li:first-child .canvas-question-dot { background: currentColor; border-color: currentColor; }
+/* 问题文本永远单行：精炼后 ≤24 字，超宽再以省略号兜底，绝不撑高卡片。
+   字重与纪要事实句保持一致（常规字重），不靠加粗制造层级。 */
+.canvas-question-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: var(--node-weight, 500); }
+.canvas-question-count { opacity: .55; font-size: var(--board-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  .canvas-question-list li { animation: none; }
+}
+.canvas-qr { display: block; width: 100%; height: 100%; object-fit: contain; }
+
+/* ===== 单行呼吸感实时流式字幕 ===== */
+.breathing-caption {
+  display: flex; align-items: center; gap: .5em;
+  width: 100%; height: 100%; min-height: 0;
+  padding: .35em .9em; box-sizing: border-box;
+  border-radius: 99em;
+  background: color-mix(in srgb, var(--canvas-bg, var(--surface)) 78%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  text-shadow: 0 1px 4px color-mix(in srgb, var(--canvas-bg, var(--surface)) 90%, transparent);
+  overflow: hidden;
+}
+/* 固定高度 + 单行：文本永在单行内，字数超限后由 track 向左推进，容器不抖动。 */
+.breathing-caption-viewport {
+  flex: 0 1 auto; min-width: 0; max-width: 26em; height: 1.6em;
+  display: flex; justify-content: flex-end; align-items: center;
+  overflow: hidden;
+  /* 左缘淡出：被推出的旧字自然消散，而不是生硬裁断。 */
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 18%, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 18%, #000 100%);
+}
+.breathing-caption-track {
+  display: inline-flex; flex: none; white-space: nowrap; align-items: center;
+}
+/* 字级入场：每个新字符独立动画，opacity/位移/blur 全部为可加速属性。 */
+.stream-char {
+  display: inline-block; flex: none;
+  animation: stream-char-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+@keyframes stream-char-in {
+  from { opacity: 0; transform: translateY(4px); filter: blur(2px); }
+  to { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+/*
+ * 未锁定字符（识别器尚未 fix，后续 partial 还可能覆写）：用 color 的透明度淡化，
+ * 不能用 opacity —— 入场动画的 fill-mode 已把 opacity 占住，改它会让整行字重播。
+ * 不支持 color-mix 的环境退回正常色，只是少了这层视觉提示。
+ */
+.stream-char[data-pending='true'] {
+  color: color-mix(in srgb, currentColor 52%, transparent);
+}
+/* 右侧呼吸光点：6px，1.8s 周期缩放 + 透明度呼吸；输出结束平滑消失。 */
+.breathing-caption-dot {
+  flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%;
+  background: currentColor; opacity: 0; transform: scale(.6);
+  transition: opacity .5s ease, transform .5s ease;
+}
+.breathing-caption[data-state='streaming'] .breathing-caption-dot {
+  opacity: .65; animation: caption-dot-breathe 1.8s ease-in-out infinite;
+}
+@keyframes caption-dot-breathe {
+  0%, 100% { transform: scale(.6); opacity: .35; }
+  50% { transform: scale(1.15); opacity: .8; }
+}
+/* 输出态文本极轻微呼吸；静默态恢复不呼吸。 */
+.breathing-caption[data-state='streaming'] .breathing-caption-track {
+  animation: caption-text-breathe 3s ease-in-out infinite;
+}
+@keyframes caption-text-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .88; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stream-char { animation: none; }
+  .breathing-caption[data-state='streaming'] .breathing-caption-dot,
+  .breathing-caption[data-state='streaming'] .breathing-caption-track { animation: none; }
+}
+
+/* 结构化纪要：对齐 H5 稿——顶部小标签 + 大金句轮播 + 标签/正文两行的节点时间线。 */
+.canvas-minutes-board {
+  position: absolute;
+  inset: max(min(.12em, 6%), var(--text-corner-inset, 0px)) max(min(.5em, 9%), var(--text-corner-inset, 0px));
+  display: grid;
+  grid-template-rows: auto minmax(0, auto) minmax(0, 1fr);
+  gap: .7em;
+  overflow: hidden;
+}
+
+/* 金句与正文同一量级，最多两行；超出底部渐隐而非硬撑整卡或硬裁切。 */
+
+/* 竖线由每条 li 的 ::before 连续拼接，圆点 ::after 圆心正好压在线上，避免被 ol 裁掉。 */
+
+@keyframes minutes-node-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ===== 方案三·实时时间轴：时间列 + 轨道 + 标签 + 事实句，增量上屏 ===== */
+.canvas-minutes-board.canvas-minutes-timeline { grid-template-rows: auto minmax(0, 1fr); }
+.ms-timeline-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scroll-behavior: smooth; }
+.ms-timeline {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: .2em; align-content: start;
+}
+.ms-tl-item {
+  position: relative;
+  display: grid; grid-template-columns: 4.6em .7em minmax(0, 1fr);
+  column-gap: .42em; align-items: start;
+  padding: .16em .34em .28em .14em;
+  border-left: 2px solid transparent;
+  border-radius: 0 .32em .32em 0;
+  animation: minutes-node-in .2s var(--ease-standard, cubic-bezier(0.22, 0.8, 0.28, 1)) both;
+  transition: background-color var(--motion-base, 200ms) var(--ease-standard, ease);
+}
+/* 最新一条（仅记录中）：浅蓝底 + 左侧蓝条，让远处一眼看到「讲到这里」。 */
+.ms-tl-item.is-latest {
+  background: color-mix(in srgb, var(--blue, #2563eb) 6%, transparent);
+  border-left-color: var(--blue, #2563eb);
+}
+/* 竖线由 rail 内的 before 拉通，圆点压在线上，避免被 li 裁切。 */
+.ms-tl-rail { position: relative; display: block; align-self: stretch; width: .7em; min-height: 1.6em; }
+.ms-tl-rail::before {
+  content: ''; position: absolute; left: 50%; top: -.16em; bottom: -.28em;
+  width: 1px; transform: translateX(-50%);
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.ms-tl-item:first-child .ms-tl-rail::before { top: .44em; }
+.ms-tl-item:last-child .ms-tl-rail::before { bottom: auto; height: .52em; }
+.ms-tl-rail i {
+  position: absolute; left: 50%; top: .38em; transform: translateX(-50%);
+  width: .46em; height: .46em; border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, currentColor 42%, transparent);
+  background: var(--canvas-bg, var(--surface));
+}
+.ms-tl-item.is-latest .ms-tl-rail i {
+  border-color: var(--blue, #2563eb); background: var(--blue, #2563eb);
+}
+.ms-tl-time {
+  font-size: var(--board-meta); font-weight: 600; line-height: 1.75; letter-spacing: .01em;
+  font-variant-numeric: tabular-nums; white-space: nowrap; opacity: .56;
+}
+.ms-tl-item.is-latest .ms-tl-time { color: var(--blue-text, var(--blue, #2563eb)); opacity: .9; }
+.ms-tl-body { display: grid; gap: .04em; min-width: 0; }
+.ms-tl-meta { display: flex; align-items: baseline; gap: .5em; min-width: 0; }
+.ms-tl-tag {
+  font-size: var(--board-meta); font-weight: 500; line-height: 1.5; letter-spacing: .03em;
+  opacity: .52; white-space: nowrap;
+}
+/* 决议用蓝色文字强调，不换字号，层级仍由字重/字号建立。 */
+.ms-tl-item[data-section='decision'] .ms-tl-tag { color: var(--blue-text, var(--blue, #2563eb)); opacity: .92; font-weight: 600; }
+/* 事实句沿用统一字重；靠标签与时间做层级。字号/行高与高频问题正文同一套。 */
+.ms-tl-text { font-size: var(--board-text); font-weight: var(--node-weight, 500); line-height: 1.52; overflow-wrap: anywhere; }
+/* 阶段小结：实时流里按时间插入的一段归纳，用胶囊标签 + 实心轨道点区分，
+   仍然留在同一条流里滚动，不是独立面板。 */
+.ms-tl-item.is-stage .ms-tl-rail i { background: currentColor; opacity: .5; box-shadow: none; }
+.ms-tl-item.is-stage .ms-tl-tag {
+  padding: .02em .45em; border-radius: 999px;
+  background: color-mix(in srgb, currentColor 9%, transparent); opacity: .72;
+}
+.ms-tl-item.is-stage .ms-tl-text { opacity: .95; }
+.ms-tl-live { align-items: center; }
+.ms-tl-live .ms-tl-rail::before { bottom: auto; height: .52em; }
+.ms-tl-live .ms-tl-rail i {
+  border-color: var(--accent, var(--blue, currentColor)); background: var(--accent, var(--blue, currentColor));
+  animation: ms-tl-pulse 1.4s ease-in-out infinite;
+}
+.ms-tl-live-hint {
+  display: inline-flex; align-items: center; gap: .42em;
+  font-size: var(--board-meta); opacity: .56; letter-spacing: .03em; white-space: nowrap;
+  padding-top: .1em;
+}
+.ms-tl-dots { display: inline-flex; align-items: center; gap: .2em; }
+.ms-tl-dots i {
+  width: .3em; height: .3em; border-radius: 50%; background: currentColor; opacity: .3;
+  animation: ms-tl-dot 1.2s ease-in-out infinite;
+}
+.ms-tl-dots i:nth-child(2) { animation-delay: .16s; }
+.ms-tl-dots i:nth-child(3) { animation-delay: .32s; }
+@keyframes ms-tl-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+@keyframes ms-tl-dot {
+  0%, 80%, 100% { opacity: .26; transform: translateY(0); }
+  40% { opacity: .85; transform: translateY(-.1em); }
+}
+/* 窄容器：隐藏时间列（时间仍保留在数据与读屏中），标签与正文腾出宽度。 */
+@container nodebox (max-width: 300px) {
+  .ms-tl-item { grid-template-columns: .7em minmax(0, 1fr); column-gap: .34em; }
+  .ms-tl-item .ms-tl-time { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ms-tl-item { animation: none; transition: none; }
+  .ms-tl-live .ms-tl-rail i,
+  .ms-tl-dots i { animation: none; }
+  .ms-timeline-scroll { scroll-behavior: auto; }
+}
+/* 展开铺满与 20% 分栏：时间轴沿用父级字号，只收紧标签与事实句比例。 */
+/* 展开铺满与 20% 分栏：绝对字号，保证大小两级都清晰可读（em 相对 overlay 基准会缩成 8px）。 */
+.minutes-expand-overlay .ms-tl-text { font-size: 16px; line-height: 1.5; }
+.minutes-expand-overlay .ms-tl-tag { font-size: 12px; }
+.minutes-expand-overlay .ms-tl-time { font-size: 12px; }
+.summary-split-overlay .ms-tl-text { font-size: 14px; line-height: 1.45; }
+.summary-split-overlay .ms-tl-tag { font-size: 11px; }
+
+/* ===== 纪要批量流式文本：单节点、不拆字、不模糊，避免卡屏与断字 ===== */
+.stream-text { display: inline; }
+.stream-text > .stream-char { will-change: auto; }
+.batch-stream { display: inline; overflow-wrap: anywhere; }
+.batch-stream-caret {
+  display: inline-block; width: .06em; height: 1em; margin-left: .08em;
+  vertical-align: -.12em; background: currentColor; opacity: .55;
+  animation: batch-stream-caret 1s steps(1) infinite;
+}
+@keyframes batch-stream-caret { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .batch-stream-caret { animation: none; } }
+
+/* standard 方案右侧整卡：一张圆角框内用分隔线分区，字号由整卡 baseFont 统一控制。 */
+.canvas-info-board { width: 100%; height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.info-section { position: relative; min-height: 0; padding: .45em .15em; border-bottom: 1px solid var(--info-divider, var(--line)); }
+.info-section:last-child { border-bottom: 0; }
+.info-title {
+  flex: 0 0 auto; display: flex; flex-direction: row; align-items: center; gap: .5em;
+  font-weight: var(--node-weight-strong, 700); padding-bottom: .35em;
+}
+.info-title::before { content: ''; flex: none; width: .09em; height: 1.4em; border-radius: .2em; background: currentColor; }
+.info-title > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.info-clock { flex: 0 0 auto; display: flex; flex-direction: column; justify-content: center; gap: .08em; }
+.info-clock span { font-size: .6em; opacity: .6; }
+.info-clock strong { font-size: 1.8em; font-weight: var(--node-weight-strong, 700); line-height: 1.05; font-variant-numeric: tabular-nums; }
+.info-questions { flex: 0 0 auto; }
+.info-minutes { flex: 1 1 auto; }
+.info-questions .canvas-question-board, .info-minutes .canvas-minutes-board { position: relative; inset: auto; }
+.info-minutes .canvas-minutes-board { height: 100%; }
+.info-questions .canvas-question-list { justify-content: flex-start; }
+
+.canvas-node[data-dragging='true'] { z-index: 20; cursor: grabbing; }
+.canvas-node[data-dragging='true'] .canvas-node-content { box-shadow: 0 0 0 calc(var(--canvas-control-scale) * 2px) var(--blue), 0 calc(var(--canvas-control-scale) * 18px) calc(var(--canvas-control-scale) * 36px) var(--shadow); }
+.canvas-node-target, .canvas-node-handle {
+  position: absolute; display: block; border: 0; background: transparent; padding: 0; touch-action: none;
+}
+.canvas-node-target { inset: 0; width: 100%; height: 100%; cursor: grab; }
+.canvas-node-target:active { cursor: grabbing; }
+/* 蓝色选框描在节点外沿（外扩 1px），不再用纸色内描边压住内容边缘：框线即内容边界。 */
+.canvas-node-target:hover, .canvas-node-target:focus-visible, .canvas-node[data-selected='true'] .canvas-node-target {
+  outline: calc(var(--canvas-control-scale) * 2px) solid var(--blue);
+  outline-offset: calc(var(--canvas-control-scale) * 1px);
+}
+.canvas-node-handle {
+  width: calc(var(--canvas-control-scale) * 12px); height: calc(var(--canvas-control-scale) * 12px);
+  border: calc(var(--canvas-control-scale) * 2px) solid var(--blue); border-radius: 3px; background: var(--surface);
+  box-shadow: 0 calc(var(--canvas-control-scale) * 2px) calc(var(--canvas-control-scale) * 6px) var(--shadow);
+  transition: background 120ms ease, transform 120ms ease;
+}
+/* 四角与四边统一 8px 命中热区，视觉点保持 12px，小模块也容易抓住。 */
+.canvas-node-handle::after { content: ''; position: absolute; inset: calc(var(--canvas-control-scale) * -8px); }
+.canvas-node-handle:hover { background: var(--blue); }
+.canvas-node-handle:focus-visible {
+  outline: calc(var(--canvas-control-scale) * 2px) solid var(--surface);
+  outline-offset: calc(var(--canvas-control-scale) * -3px);
+  background: var(--blue);
+}
+.canvas-node-editor {
+  position: absolute; inset: 0; z-index: 5; width: 100%; height: 100%;
+  border: calc(var(--canvas-control-scale) * 2px) solid var(--blue); border-radius: 4px;
+  padding: 8px 14px; resize: none; background: var(--paper); color: var(--t1);
+  font: inherit; line-height: 1.3; outline: none; box-sizing: border-box;
+}
+.handle-nw { top: 0; left: 0; margin: calc(var(--canvas-control-scale) * -6px) 0 0 calc(var(--canvas-control-scale) * -6px); cursor: nwse-resize; }
+.handle-ne { top: 0; right: 0; margin: calc(var(--canvas-control-scale) * -6px) calc(var(--canvas-control-scale) * -6px) 0 0; cursor: nesw-resize; }
+.handle-sw { bottom: 0; left: 0; margin: 0 0 calc(var(--canvas-control-scale) * -6px) calc(var(--canvas-control-scale) * -6px); cursor: nesw-resize; }
+.handle-se { bottom: 0; right: 0; margin: 0 calc(var(--canvas-control-scale) * -6px) calc(var(--canvas-control-scale) * -6px) 0; cursor: nwse-resize; }
+/* 4 个边中点：只改单一维度。用负 margin 居中，避开 transform 影响命中区域。 */
+.handle-n { top: 0; left: 50%; margin-left: calc(var(--canvas-control-scale) * -6px); margin-top: calc(var(--canvas-control-scale) * -6px); cursor: ns-resize; }
+.handle-s { bottom: 0; left: 50%; margin-left: calc(var(--canvas-control-scale) * -6px); margin-bottom: calc(var(--canvas-control-scale) * -6px); cursor: ns-resize; }
+.handle-w { left: 0; top: 50%; margin-top: calc(var(--canvas-control-scale) * -6px); margin-left: calc(var(--canvas-control-scale) * -6px); cursor: ew-resize; }
+.handle-e { right: 0; top: 50%; margin-top: calc(var(--canvas-control-scale) * -6px); margin-right: calc(var(--canvas-control-scale) * -6px); cursor: ew-resize; }
+
+/* 对齐参考线：与画布同步缩放，始终保持 1px 屏幕线宽。 */
+.canvas-guides { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
+.canvas-guide { position: absolute; display: none; background: var(--blue); box-shadow: 0 0 calc(var(--canvas-control-scale) * 4px) color-mix(in srgb, var(--blue) 40%, transparent); }
+.canvas-guide-x { top: 0; bottom: 0; width: calc(var(--canvas-control-scale) * 1.5px); transform: translateX(-50%); }
+.canvas-guide-y { left: 0; right: 0; height: calc(var(--canvas-control-scale) * 1.5px); transform: translateY(-50%); }
+/* 拖拽时的尺寸气泡：字号反向缩放，屏幕上恒为 12px。 */
+.canvas-measure {
+  position: absolute; z-index: 31; display: none; pointer-events: none;
+  padding: 4px 8px; border-radius: 6px; background: var(--t1); color: var(--surface);
+  font: 500 12px/1.2 var(--sans);
+  font-variant-numeric: tabular-nums; white-space: nowrap; transform-origin: top left;
+}
+
+.course-media { display: block; width: 100%; height: 100%; border: 0; object-fit: contain; background: transparent; }
+/* H5 自带页面底色，固定白底避免深色主题下画布透上来；容器缩放到整块课件区。 */
+.course-h5-host { width: 100%; height: 100%; }
+.course-h5 { background: var(--paper); }
+/* 编辑画布上让指针穿透到节点，否则无法选中/拖拽/缩放课件框。 */
+.course-h5.is-static { pointer-events: none; }
+.course-audio { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  width: 100%; height: 100%; padding: 16px; box-sizing: border-box; background: transparent; color: inherit; }
+.course-audio-label { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: .78; }
+.course-audio .course-media { height: auto; }
+.course-ppt { position: relative; }
+.course-ppt-viewport { position: relative; height: 100%; isolation: isolate; }
+.course-ppt > .canvas-module-placeholder { position: absolute; inset: 0; z-index: 1; background: var(--surface); color: var(--t1); opacity: 1; }
+.course-ppt-error { display: grid; gap: .35em; justify-items: center; text-align: center; padding: 1em; }
+.course-ppt-error em {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: .82em; font-style: normal; opacity: .62;
+}
+.course-pdf { position: relative; height: 100%; background: transparent; }
+.course-pdf > .canvas-module-placeholder { background: var(--surface); color: var(--t1); opacity: 1; }
+/* 控台镜像翻页失败：保留上一页画面，在底部提示原因并可重试。 */
+.course-pdf-mirror-error {
+  position: absolute; inset: auto 0 0; display: flex; align-items: center; justify-content: center; gap: .5em;
+  padding: .45em .7em; background: var(--surface); color: var(--t1); font-size: .8em; text-align: center;
+}
+.course-video-sync-error {
+  position: absolute; inset: 0 0 auto; margin: 0; padding: .35em .6em;
+  color: var(--t1); background: var(--surface); pointer-events: none;
+}
+.course-text-preview { height: 100%; padding: .6em; margin: 0; font: inherit; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.canvas-phone-input { display: flex; height: 100%; align-items: stretch; gap: .2em; padding: .15em; border: 1px solid currentColor; border-radius: .38em; }
+.canvas-phone-input.input-pill { border-radius: 99em; }
+.canvas-phone-input.input-underline { border: 0; border-bottom: 1px solid currentColor; border-radius: 0; }
+.canvas-phone-input input, .canvas-phone-input button { background: transparent; color: inherit; border: 0; padding: 0 .5em; }
+.canvas-phone-input input { flex: 1; min-width: 0; }
+.canvas-phone-input input::placeholder { color: revert; opacity: revert; }
+.canvas-phone-input button { display: grid; place-items: center; opacity: .6; }
+.canvas-phone-input .icon, .canvas-phone-menu .icon { width: 1em; height: 1em; }
+.canvas-phone-menu { display: grid; align-content: start; gap: .2em; padding: .25em; }
+.canvas-phone-menu span { display: flex; align-items: center; gap: .2em; padding: .18em .26em; }
+.canvas-phone-menu.menu-cards span { border-radius: .24em; background: color-mix(in srgb, var(--line) 50%, transparent); }
+.canvas-danmaku { display: flex; align-items: center; height: 100%; padding-inline: .35em; white-space: nowrap; }
+.canvas-danmaku[data-live='true'] { padding-inline: 0; }
+.canvas-danmaku-message { display: block; flex: none; }
+.canvas-danmaku[data-live='true'] .canvas-danmaku-message { white-space: pre; }
+.danmaku-bubble .canvas-danmaku-message { border-radius: 99em; background: color-mix(in srgb, var(--t1) 12%, transparent); padding: .08em .4em; }
+.danmaku-outline .canvas-danmaku-message { -webkit-text-stroke: 1px currentColor; paint-order: stroke fill; }
+/* 系统弹幕（学伴回复 / 入场欢迎）：小标识 + 气泡风格下蓝灰底区分，普通观众弹幕样式不变。 */
+.canvas-danmaku-badge {
+  display: inline-block; margin-right: .4em; padding: 0 .42em; border-radius: 999px;
+  background: color-mix(in srgb, var(--blue, #2563eb) 12%, transparent);
+  color: var(--blue-text, var(--blue, #2563eb));
+  font-size: .58em; font-weight: 700; line-height: 1.7; letter-spacing: .02em;
+  vertical-align: .16em;
+}
+.canvas-danmaku[data-bot='true'] .canvas-danmaku-message { font-weight: 600; }
+.canvas-danmaku-mention { color: var(--blue-text); }
+.danmaku-bubble .canvas-danmaku[data-bot='true'] .canvas-danmaku-message {
+  background: color-mix(in srgb, var(--blue, #2563eb) 11%, color-mix(in srgb, var(--t1) 8%, transparent));
+}
+.danmaku-outline .canvas-danmaku[data-bot='true'] .canvas-danmaku-message { -webkit-text-stroke-width: 1.2px; }
+/* 减少动效：不滚动，静态居中显示最新一条。 */
+.canvas-danmaku[data-reduced='true'] { justify-content: center; }
+.canvas-danmaku[data-reduced='true'] .canvas-danmaku-message { transform: none !important; visibility: visible !important; }
+@media (prefers-reduced-motion: reduce) {
+  .canvas-danmaku[data-live='true'] { padding-inline: .35em; justify-content: center; }
+  .canvas-danmaku-message { transform: none !important; }
+}
+
+/* ===== 内容自适应重排：容器变窄时换行/堆叠，字号与行高不变，不靠 overflow 截断 ===== */
+/* 高频问题：窄容器把「关注人数」挤到第二行，问题文本占满整行。 */
+@container nodebox (max-width: 320px) {
+  .canvas-question-list li { grid-template-columns: auto minmax(0, 1fr); grid-auto-rows: min-content; row-gap: .12em; }
+  .canvas-question-count { grid-column: 2; }
+}
+/* 标题栏：窄容器让竖排标题 badge 换行到下一行。 */
+@container nodebox (max-width: 240px) {
+  .canvas-title-bar { justify-content: flex-start; }
+  .canvas-title-badge { flex-basis: 100%; }
+}
+/* 独立倒计时模块：极窄时标签与数字改为同行，避免数字被挤到下一行裁切。 */
+@container nodebox (max-width: 220px) {
+  .canvas-clock { flex-direction: row; align-items: baseline; gap: .4em; }
+}
+/* 手机侧栏：窄容器从多列网格折成单列纵向。 */
+@container nodebox (max-width: 280px) {
+  .canvas-phone-menu { grid-template-columns: minmax(0, 1fr) !important; }
+}
+/* 尊重减少动效偏好。 */
+
+.course-panel-actions { display: flex; align-items: center; gap: var(--space-2); }
+.course-panel-actions { flex-wrap: wrap; justify-content: space-between; }
+
+/* 会后成文总结视图：方案一杂志层级（主标题/导语/议题/金句）在节点内的缩放。 */
+.canvas-minutes-narrative { grid-template-rows: auto minmax(0, 1fr); }
+.minutes-narrative-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  align-content: start;
+  padding-inline: .1em;
+}
+/* 节点内整体基准跟随画布，层级比例沿用 ms-doc 的 em 体系。 */
+.minutes-narrative-body .ms-doc { --ms-base: 1em; }
+
+/* ===== 会后总结展开铺满画布 ===== */
+/* 展开时其余模块淡出并停止交互（保留在 DOM 中，收起时可平滑恢复，不重排）。 */
+.meeting-canvas .canvas-plane { transition: opacity var(--motion-base, 200ms) ease, transform var(--motion-base, 200ms) ease; }
+.meeting-canvas.minutes-expanded .canvas-plane { opacity: 0; pointer-events: none; transform-origin: center; }
+/* 展开层：遮罩淡入 180ms，内容面板从 scale(.985) 落定 260ms；收起 160ms 更快。 */
+.minutes-expand-overlay {
+  position: absolute; inset: 0; z-index: 5;
+  padding: 4% 5%;
+  background: var(--canvas-bg, var(--surface));
+  /* 展开层统一用正文黑：画布节点色是偏绿的演示色，放大铺满后偏色明显。 */
+  color: var(--t1);
+  box-sizing: border-box;
+  display: flex;
+  will-change: opacity;
+  animation: minutes-overlay-in 180ms var(--ease-standard, cubic-bezier(0.22, 0.8, 0.28, 1)) both;
+}
+.minutes-expand-overlay:focus { outline: none; }
+.minutes-expand-overlay > * {
+  animation: minutes-panel-in 260ms var(--ease-standard, cubic-bezier(0.22, 0.8, 0.28, 1)) both;
+}
+.minutes-expand-overlay.is-closing {
+  animation: minutes-overlay-out 160ms ease-in both;
+  pointer-events: none;
+}
+.minutes-expand-overlay.is-closing > * { animation: minutes-panel-out 160ms ease-in both; }
+@keyframes minutes-overlay-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes minutes-overlay-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes minutes-panel-in {
+  from { opacity: 0; transform: scale(.985) translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes minutes-panel-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: scale(.992); }
+}
+/* 展开板与 20/80 分栏是独立浮层，不在 .canvas-node 内，单独给同一套尺度变量。 */
+/* 展开层是 .meeting-canvas 的直接子节点，meeting-page.css 里的 `.meeting-canvas > * { color: inherit }`
+   会盖掉单类选择器，这里提一级，确保展开/暂停浮层用正文黑而不是画布演示绿。 */
+.meeting-canvas > .minutes-expand-overlay { color: var(--t1); }
+.minutes-expand-overlay { --board-title: 14px; --board-text: 16px; --board-meta: 12px; }
+.summary-split-overlay { --board-title: 12px; --board-text: 14px; --board-meta: 11px; }
+/* 展开板字号放大到投影可读但保留呼吸感；正文占满纵向并可滚动。 */
+.minutes-expand-overlay .canvas-minutes-board.is-expanded {
+  flex: 1; min-width: 0; min-height: 0;
+  font-size: clamp(13px, 1.45vw, 17px);
+  gap: .65em;
+}
+.minutes-expand-overlay .minutes-board-head,
+.minutes-expand-overlay .canvas-question-head {
+  font-size: 14px;
+  padding-bottom: .6em;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+.minutes-expand-overlay .minutes-board-head .minutes-board-actions { gap: .6em; }
+.minutes-expand-overlay .canvas-minutes-speech > button,
+.minutes-expand-overlay .minutes-expand-toggle { padding: .4em .9em; font-size: 1em; }
+.minutes-expand-overlay .minutes-narrative-body { padding-right: .3em; }
+/* 展开铺满：投屏时整体等比放大，层级比例沿用 ms-doc 的 em 体系。 */
+.minutes-expand-overlay .minutes-narrative-body .ms-doc {
+  --ms-base: clamp(15px, 1.15vw, 22px);
+  gap: .8em;
+  max-width: 46em;
+  width: 100%;
+  margin-inline: auto;
+}
+/* ===== 暂停/结束态：左 30% 纪要总结 + 右 70% 本场课堂作业 ===== */
+/* 字号相对原展开板收一档；两侧各自滚动，正文与原文完整保留。 */
+.summary-split-overlay { gap: 1.4%; padding: 2.6% 2.2%; align-items: stretch; color: var(--t1); }
+.summary-split-overlay .summary-minutes-pane { flex: 0 0 30%; min-width: 0; min-height: 0; position: relative; }
+.summary-split-overlay .canvas-minutes-board.is-expanded,
+.summary-split-overlay .paused-classwork-board {
+  position: relative; inset: auto; width: 100%; height: 100%;
+  font-size: clamp(12px, .8vw, 15px);
+  gap: .5em;
+}
+.summary-split-overlay .minutes-board-head,
+.summary-split-overlay .canvas-question-head { font-size: 12px; padding-bottom: .4em; flex-wrap: wrap; row-gap: .3em; }
+.summary-split-overlay .minutes-board-head .minutes-board-actions { gap: .4em; margin-left: auto; }
+.summary-split-overlay .canvas-minutes-speech > button,
+.summary-split-overlay .minutes-expand-toggle { padding: .22em .55em; font-size: .82em; }
+/* 30% 栏位里总结按紧凑编辑版排：只收基准字号，层级与比例保持一致。 */
+.summary-split-overlay .minutes-narrative-body .ms-doc { --ms-base: clamp(13px, .95vw, 16px); gap: .8em; }
+.summary-split-overlay .minutes-empty { font-size: .85em; }
+.summary-split-overlay .paused-classwork-board { grid-template-rows: auto minmax(0, 1fr); flex: 1 1 auto; }
+.paused-classwork-board { position: relative; }
+.paused-classwork-count { font-size: .8em; opacity: .6; white-space: nowrap; }
+.paused-classwork-list {
+  list-style: none; margin: 0; padding: 0 .2em 0 0; min-height: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5em), 1fr));
+  align-content: start; gap: .65em; overflow: auto; scrollbar-width: thin;
+}
+/* 讲台作业卡片：纯只读展示（一条提交一张卡，头像 + 姓名 + 题目 + 正文 + 互动统计），不可点击。 */
+.paused-classwork-card { min-width: 0; }
+.classwork-card {
+  display: flex; flex-direction: column; align-items: stretch; gap: .42em;
+  width: 100%; height: 100%; padding: .72em .8em .68em; box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  border-radius: .65em; background: color-mix(in srgb, currentColor 3%, transparent); color: inherit;
+  font: inherit; text-align: left; overflow: hidden;
+}
+.classwork-card-head { display: flex; align-items: center; gap: .5em; min-width: 0; }
+.classwork-card .classwork-card-avatar { width: 2.2em; height: 2.2em; font-size: inherit; }
+.classwork-card-person { display: flex; flex-direction: column; gap: .05em; min-width: 0; flex: 1 1 auto; }
+.classwork-card-name {
+  font-size: .92em; font-weight: 650; line-height: 1.25;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.classwork-card-class {
+  font-style: normal; font-size: .72em; line-height: 1.25; opacity: .55;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.classwork-card-time {
+  flex: none; align-self: flex-start; font-size: .68em; opacity: .5;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.classwork-card-title {
+  padding-top: .1em; font-size: .84em; font-weight: 600; line-height: 1.3; opacity: .95; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden;
+}
+.classwork-card-body {
+  font-size: .82em; line-height: 1.5; opacity: .82; overflow-wrap: anywhere; white-space: pre-wrap;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden;
+}
+.classwork-card-foot {
+  margin-top: auto; padding-top: .35em; border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+  display: flex; justify-content: space-between; gap: .4em; width: 100%;
+  font-size: .68em; opacity: .58; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+/* 多次提交时把份数加重，卡片正面即可看出"这个人交了几份"。 */
+.classwork-card-foot span:first-child { font-weight: 600; opacity: 1; }
+/* 心得卡片流与提问墙统一在 interaction-wall.css 中维护（.wall-*）。 */
+
+/* ===== 讲台画面预设：课件 / 互动 / 纪要 ===== */
+/* 课件、互动：唯一目标节点铺满整张画布，去掉外框与圆角，内容直接顶满。 */
+.canvas-node-focus > .canvas-node-content {
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+/* 纪要：总结或实时纪要整幅铺满，排版沿用暂停/结束态展开板。 */
+.meeting-canvas.scene-summary {
+  color: var(--t1);
+  --board-title: 14px;
+  --board-text: 16px;
+  --board-meta: 12px;
+}
+.meeting-canvas.scene-summary > .canvas-minutes-board {
+  inset: 4% 5%;
+  gap: .65em;
+  font-size: clamp(13px, 1.45vw, 17px);
+}
+.meeting-canvas.scene-summary > .canvas-minutes-board .minutes-board-head {
+  font-size: 14px;
+  padding-bottom: .6em;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+.meeting-canvas.scene-summary > .canvas-minutes-board .minutes-narrative-body .ms-doc {
+  --ms-base: clamp(15px, 1.15vw, 22px);
+  gap: .8em;
+  width: 100%;
+  max-width: 46em;
+  margin-inline: auto;
+}
+/* 作业画面档：整幅铺满，沿用结束态右栏卡片流（同一 ClassworkBoard 组件与卡片样式）。 */
+.meeting-canvas.scene-classwork {
+  color: var(--t1);
+  --board-title: 14px;
+  --board-text: 16px;
+  --board-meta: 12px;
+}
+.meeting-canvas.scene-classwork > .paused-classwork-board {
+  position: absolute;
+  inset: 3% 4%;
+  gap: .65em;
+  font-size: clamp(13px, 1.3vw, 17px);
+}
+.meeting-canvas.scene-classwork > .paused-classwork-board .minutes-board-head {
+  font-size: 14px;
+  padding-bottom: .6em;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+/* 作业档静态标题：讲台只读，不提供来源切换。 */
+.paused-classwork-label {
+  font-size: .85em; font-weight: 650; line-height: 1.2; padding: .24em .55em; border-radius: 999px;
+  background: color-mix(in srgb, currentColor 10%, transparent); white-space: nowrap;
+}
+
+/* ===== 结束态 30/70 分栏：本堂总结可展开为全宽文档 ===== */
+.summary-split-overlay .summary-minutes-pane { overflow: hidden; }
+.summary-split-overlay .ms-class-doc { gap: .85em; }
+.summary-split-overlay .ms-class-section { padding-top: .75em; }
+.summary-split-overlay.is-wide { padding: 2.6% 6%; }
+.summary-split-overlay.is-wide .summary-minutes-pane { flex: 1 1 auto; width: 100%; }
+.summary-split-overlay.is-wide .canvas-minutes-board.is-expanded { font-size: clamp(13px, .95vw, 16px); }
+.summary-split-overlay.is-wide .minutes-narrative-body { padding-right: .4em; }
+.summary-split-overlay.is-wide .minutes-narrative-body .ms-doc {
+  --ms-base: clamp(14px, 1vw, 18px);
+  max-width: 44em;
+  margin-inline: auto;
+}
+.summary-split-overlay.is-wide .minutes-narrative-body .ms-class-doc { gap: 1em; }
+/* 标准整卡里的课堂纪要：阶段面板填满分栏，不滚出分区。 */
+.info-minutes .canvas-minutes-board.canvas-minutes-phases { height: 100%; }
+
+/* 课间休息整屏倒计时：paused 时覆盖讲台与监看，恢复上课自动撤下；不受「显示倒计时」开关控制。 */
+.canvas-break {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .45em;
+  background: var(--canvas-bg, #fff);
+  color: var(--t1, #111);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.canvas-break-label {
+  font-size: clamp(20px, 3.2vw, 44px);
+  font-weight: 600;
+  letter-spacing: .12em;
+}
+.canvas-break-time {
+  font-size: clamp(56px, 12vw, 180px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: .02em;
+}
+.canvas-break-hint {
+  font-size: clamp(13px, 1.4vw, 18px);
+  letter-spacing: .08em;
+  opacity: .55;
+}

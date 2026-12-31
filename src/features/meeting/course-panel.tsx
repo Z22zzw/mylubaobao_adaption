@@ -1,0 +1,58 @@
+import { memo, useEffect, useState } from 'react';
+import type { Asset } from '../../contracts/assets.ts';
+import type { MeetingPhase } from '../../contracts/meeting.ts';
+import { assetContentUrl } from './meeting-api.ts';
+import { CourseVideo, type VideoFollowScope } from './course-video.tsx';
+import { CoursePages, type PagePreview } from './course-pdf.tsx';
+import { CoursePpt } from './course-ppt.tsx';
+import { CourseH5 } from './course-h5.tsx';
+
+function TextPreview({ url }: { url: string }) {
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(url, { signal: controller.signal }).then(response => {
+      if (!response.ok) throw new Error('无法读取课件');
+      return response.text();
+    }).then(setText, () => {
+      if (!controller.signal.aborted) setError(true);
+    });
+    return () => controller.abort();
+  }, [url]);
+  return <pre className="course-text-preview">{error ? '无法读取课件' : text ?? '正在读取课件…'}</pre>;
+}
+
+// 画布每秒按秒级时钟重渲染时，课件区域 props 稳定则直接跳过，不重复走图片/PPT/页面组件。
+export const CoursePreview = memo(function CoursePreview({ asset, id, interactive, videoFollow, pagePreview, phase, aspect }: {
+  asset?: Asset; id: string | null; interactive: boolean; videoFollow?: VideoFollowScope;
+  pagePreview?: PagePreview; phase?: MeetingPhase; aspect?: number;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (!id) return interactive ? null : <div className="canvas-module-placeholder">请选择并启用课件</div>;
+  if (!asset?.available || failed) return <div className="canvas-module-placeholder">课件不可读取</div>;
+  const url = assetContentUrl(id, asset.checksum);
+  switch (asset.kind) {
+    case 'image': return <img className="course-media" src={url} alt={asset.name} draggable={false} onError={() => setFailed(true)} />;
+    case 'video': return <CourseVideo id={id} name={asset.name} interactive={interactive} follow={videoFollow} phase={phase}
+      onError={() => setFailed(true)} />;
+    case 'audio': return <div className="course-audio"><div className="course-audio-label">{asset.name}</div>
+      <audio className="course-media" src={url} controls playsInline onError={() => setFailed(true)}>
+        当前浏览器无法播放音频
+      </audio></div>;
+    case 'pdf': return pagePreview ? <CoursePages id={id} name={asset.name} {...pagePreview} aspect={aspect} />
+      : <object className="course-media" data={url} type="application/pdf" aria-label={asset.name} tabIndex={interactive ? 0 : -1}>
+        <div className="canvas-module-placeholder">当前浏览器无法预览 PDF</div>
+      </object>;
+    case 'text': return <TextPreview key={url} url={url} />;
+    // H5 只在无脚本同源权限的沙箱里运行；服务端同时下发 CSP sandbox 兜底。
+    // 讲台/控台走带翻页桥接的视图（h5bridge=1），编辑画布上不接指针事件，避免拖拽/缩放被 iframe 吃掉。
+    case 'html': return <CourseH5 key={url} url={url + (url.includes('?') ? '&' : '?') + 'h5bridge=1'}
+      name={asset.name} interactive={interactive} locked={pagePreview?.locked}
+      directorPage={pagePreview?.directorPage} onPage={pagePreview?.onPage} />;
+    case 'word': return <CoursePages id={id} name={asset.name} kind="word" {...pagePreview} aspect={aspect} />;
+    case 'ppt': return <CoursePpt url={url} cacheKey={asset.checksum} name={asset.name}
+      interactive={interactive} toolbar={pagePreview?.toolbar}
+      locked={pagePreview?.locked} directorPage={pagePreview?.directorPage} onPage={pagePreview?.onPage} />;
+  }
+});

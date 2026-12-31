@@ -1,0 +1,501 @@
+/* ===== 会中「课堂纪要」：按阶段脉络呈现的编辑式版面 =====
+ * 阶段号 + 标题 + 时间范围 / 一句结论 / 要点（时间 + 短句）/ 可选原话，底部单行定稿字幕。
+ * 无卡片外框、无渐变；层级只靠字号、字重与留白。不显示说明性标题，溢出由组件实测处理，不滚动、不切半行。 */
+
+.canvas-minutes-board.canvas-minutes-phases {
+  --mph-gap: .64em;
+  display: flex;
+  flex-direction: column;
+  gap: .55em;
+  grid-template-rows: none;
+}
+
+.canvas-minutes-phases[data-density='long'] .mph-body { font-size: .9em; }
+
+.mph-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  /* 内容区自身裁剪；页脚不再被 body 裁掉，极矮节点也完整显示字幕行。 */
+  overflow: visible;
+  /* 内容区与底部实时字幕分栏：字幕是固定页脚，不随上方阶段/草稿高度变化而移动。 */
+  display: flex;
+  flex-direction: column;
+  gap: var(--mph-gap);
+}
+
+.mph-content {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--mph-gap);
+  overflow: hidden;
+}
+
+.mph-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--mph-gap);
+  min-height: 0;
+}
+
+.mph-phase {
+  display: flex;
+  flex-direction: column;
+  gap: .22em;
+  min-width: 0;
+}
+
+.mph-head {
+  display: flex;
+  align-items: baseline;
+  gap: .55em;
+  min-width: 0;
+}
+
+.mph-seq {
+  flex: none;
+  font-size: calc(var(--board-meta, 13px) * 1.08);
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: .03em;
+  font-variant-numeric: tabular-nums;
+  opacity: .4;
+}
+
+.mph-phase.is-latest .mph-seq {
+  color: var(--blue-text, var(--blue, #2563eb));
+  opacity: .96;
+}
+
+.mph-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: calc(var(--board-text, 16px) * 1.1);
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: .01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mph-range {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--board-meta, 13px);
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: .01em;
+  font-variant-numeric: tabular-nums;
+  opacity: .44;
+  white-space: nowrap;
+}
+
+.mph-conclusion {
+  margin: 0;
+  font-size: var(--board-text, 16px);
+  font-weight: 500;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.mph-points {
+  list-style: none;
+  margin: .08em 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .18em;
+}
+
+.mph-points li {
+  display: flex;
+  align-items: baseline;
+  gap: .55em;
+  min-width: 0;
+  font-size: calc(var(--board-text, 16px) * .95);
+  line-height: 1.48;
+}
+
+.mph-point-at {
+  flex: none;
+  min-width: 2.7em;
+  font-size: .82em;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .01em;
+  opacity: .44;
+}
+
+.mph-point-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  opacity: .86;
+}
+
+.mph-quote {
+  margin: .12em 0 0;
+  padding: .3em 0 .32em .68em;
+  border-left: 2px solid color-mix(in srgb, var(--blue, #2563eb) 62%, transparent);
+  font-size: calc(var(--board-text, 16px) * .93);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.mph-quote cite {
+  margin-left: .5em;
+  font-style: normal;
+  font-size: .82em;
+  font-variant-numeric: tabular-nums;
+  opacity: .45;
+  white-space: nowrap;
+}
+
+.mph-empty {
+  flex: 1 1 auto;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: calc(var(--board-text, 16px) * .95);
+  line-height: 1.5;
+  color: var(--t3);
+  opacity: .8;
+  overflow-wrap: anywhere;
+}
+
+/* 内容子项禁止被 flex 压缩：极端剩余只允许底部裁切，绝不允许压矮后文字层叠覆盖下一行。 */
+.mph-content > * { flex-shrink: 0; }
+
+/* 课中状态行：列表底部轻量提示「正在整理下一段…」，和阶段同一条排版流。 */
+.mph-pending {
+  flex: none;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: .45em;
+  min-width: 0;
+  font-size: calc(var(--board-meta, 13px) * 1.02);
+  font-weight: 500;
+  line-height: 1.42;
+  letter-spacing: .01em;
+  color: var(--t2);
+  opacity: .62;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mph-pending > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 单行最近定稿字幕：顶部极淡细线，正文一行省略，蓝点保留直播感。 */
+
+/* 过程状态（未识别到新字幕 / 正在自动重试 / 暂时失败）：浅灰状态文字 + 圆点，
+   不再整行标红制造焦虑；红色只留给删除等真实错误操作。 */
+.mph-warn {
+  margin: 0;
+  color: var(--t3);
+  font-size: calc(var(--board-text, 16px) * .85);
+  font-weight: 400;
+  line-height: 1.45;
+  opacity: .86;
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
+}
+
+.mph-warn::before {
+  content: '';
+  display: inline-block;
+  width: .46em;
+  height: .46em;
+  margin-right: .5em;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .68;
+  vertical-align: .08em;
+}
+
+.mph-warn[data-tone='retrying']::before {
+  animation: mph-status-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes mph-status-pulse {
+  0%, 100% { opacity: .68; transform: scale(1); }
+  50% { opacity: .25; transform: scale(.8); }
+}
+
+/* 窄高不足时警示先收成单行省略，再让位隐藏；绝不留下被容器裁掉一半的字形。 */
+.mph-warn[data-warn-fit='single'],
+.mph-warn[data-warn-probe='single'] {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mph-live {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: .5em;
+  margin: 0;
+  padding-top: .5em;
+  border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+  box-sizing: border-box;
+  /* 固定单行高度：文字逐字更新只替换内容，行高与位置恒定，不跳动、不被上方内容挤压。 */
+  height: calc(1.45em + .5em + 1px);
+  min-width: 0;
+  font-size: calc(var(--board-text, 16px) * .95);
+  line-height: 1.45;
+  color: var(--t1);
+  overflow: hidden;
+}
+
+.mph-live i {
+  flex: none;
+  width: .46em;
+  height: .46em;
+  border-radius: 50%;
+  background: var(--blue, #2563eb);
+  animation: mph-live-pulse 1.8s ease-in-out infinite;
+}
+
+.mph-live span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: .84;
+}
+
+@keyframes mph-live-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .35; transform: scale(.82); }
+}
+
+/* 隐藏量尺：与可见结构同样式，只取每条真实高度。 */
+.mph-measure {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: -1;
+  visibility: hidden;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--mph-gap);
+}
+
+/* 窄节点降级：先隐藏补充要点与原话，仍放不下再只留标题行。 */
+/* 阶段紧凑档只作用于正式阶段，不得波及实时草稿：草稿高度由自身 data-fit 决定，避免探针高度互相污染。 */
+.canvas-minutes-phases[data-compact='conclusion'] .mph-phase:not(.mph-draft) .mph-points,
+.canvas-minutes-phases[data-compact='conclusion'] .mph-phase:not(.mph-draft) .mph-quote,
+.canvas-minutes-phases[data-compact='title'] .mph-phase:not(.mph-draft) .mph-points,
+.canvas-minutes-phases[data-compact='title'] .mph-phase:not(.mph-draft) .mph-quote {
+  display: none;
+}
+
+.canvas-minutes-phases[data-compact='title'] .mph-phase:not(.mph-draft) .mph-conclusion { display: none; }
+
+/* 投影放大：讲台整屏与展开层字号跟随视口；30% 栏位保持紧凑。 */
+.meeting-canvas.scene-summary .canvas-minutes-phases {
+  --board-text: clamp(19px, 1.38vw, 28px);
+  --board-title: clamp(15px, 1.02vw, 20px);
+  --board-meta: clamp(12px, .8vw, 15px);
+}
+/* 整屏阶段纪要：正文限宽居中，标题与时间不拉开到整屏两端，留白留在两侧。 */
+.meeting-canvas.scene-summary .canvas-minutes-phases .mph-body {
+  width: 100%;
+  max-width: 60em;
+  margin-inline: auto;
+}
+
+.minutes-expand-overlay .canvas-minutes-phases {
+  --board-text: clamp(16px, 1.12vw, 22px);
+  --board-title: clamp(13px, .92vw, 18px);
+  --board-meta: clamp(12px, .78vw, 15px);
+}
+
+.summary-split-overlay .canvas-minutes-phases {
+  --board-text: clamp(12px, .8vw, 14px);
+  --board-title: 12px;
+  --board-meta: clamp(10px, .66vw, 12px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mph-live i { animation: none; }
+  .mph-warn::before { animation: none; }
+}
+
+/* ===== 当前段实时草稿：同一排版流里的「正在讲」这一段 =====
+ * 不套卡片外框；只有小号「实时整理」蓝标签与更新时间，内容原地刷新。 */
+.mph-draft {
+  gap: .2em;
+}
+
+.mph-draft-tag {
+  flex: none;
+  padding: .1em .55em;
+  border-radius: 999px;
+  background: var(--blue-soft, color-mix(in srgb, var(--blue, #2563eb) 12%, transparent));
+  color: var(--blue-text, var(--blue, #2563eb));
+  font-size: calc(var(--board-meta, 13px) * .92);
+  font-weight: 650;
+  line-height: 1.5;
+  letter-spacing: .02em;
+  white-space: nowrap;
+}
+
+.mph-draft-age {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--board-meta, 13px);
+  font-weight: 500;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  color: var(--t2);
+  opacity: .68;
+  white-space: nowrap;
+}
+
+.mph-draft .mph-title {
+  font-weight: 650;
+}
+
+.mph-draft-conclusion {
+  opacity: .92;
+}
+
+.mph-draft-points li {
+  gap: 0;
+}
+
+.mph-draft-points .mph-point-text {
+  opacity: .82;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mph-draft { transition: none; }
+  .mph-caret { animation: none; }
+}
+
+/* ===== 眉题（只在讲台整屏 / 展开层显示）：与阶段同一字号体系，限行不撑爆 =====
+ * 字号走 --board-text，小节点不渲染；标题/导语最多两行、要点单行省略，
+ * 高度不足时由组件降级为仅标题或隐藏，绝不硬裁半行。 */
+.mph-summary {
+  display: flex;
+  flex-direction: column;
+  gap: .22em;
+  min-width: 0;
+  flex: none;
+}
+.mph-summary-title {
+  margin: 0;
+  font-size: calc(var(--board-text, 16px) * 1.18);
+  font-weight: var(--node-weight-strong, 700);
+  line-height: 1.32;
+  letter-spacing: .005em;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.mph-summary-deck {
+  margin: 0;
+  font-size: calc(var(--board-text, 16px) * .96);
+  font-weight: 400;
+  line-height: 1.5;
+  opacity: .84;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.mph-summary-points {
+  list-style: none;
+  margin: .08em 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .16em;
+  min-width: 0;
+}
+.mph-summary-points li {
+  position: relative;
+  min-width: 0;
+  padding-left: .9em;
+  font-size: calc(var(--board-text, 16px) * .95);
+  line-height: 1.48;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mph-summary-points li::before {
+  content: '';
+  position: absolute;
+  left: .08em;
+  top: .6em;
+  width: .32em;
+  height: .32em;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .35;
+}
+/* 高度不足时组件降级只留标题；此选择器仅作最后兜底，防止任何状态下眉题撑出容器。 */
+.canvas-minutes-phases[data-head='title'] .mph-summary-deck,
+.canvas-minutes-phases[data-head='title'] .mph-summary-points,
+.canvas-minutes-phases[data-head='none'] .mph-summary { display: none; }
+
+/* ===== 流式光标：标在模型正在输出的字段末尾 ===== */
+.mph-caret {
+  display: inline-block;
+  width: .1em;
+  min-width: 2px;
+  height: 1.02em;
+  margin-left: .08em;
+  vertical-align: -.14em;
+  border-radius: 1px;
+  background: var(--blue-text, var(--blue, #2563eb));
+  animation: mph-caret-blink 1s steps(2, start) infinite;
+}
+@keyframes mph-caret-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .25; }
+}
+
+/* 草稿与流式预览同样限行，增长时不会把容器撑出半行。 */
+.mph-draft .mph-conclusion {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.mph-draft-points li:nth-child(n+4) { display: none; }
+
+/* 草稿按可用高度降级（测量层三档探针同步套用）：compact 结论 1 行、要点单行省略最多 2 条、隐藏原话；
+ * title 只留标题行。0 阶段或节点较矮时由组件测量后挂 data-fit。 */
+.mph-draft[data-fit='compact'] .mph-draft-conclusion { -webkit-line-clamp: 1; }
+.mph-draft[data-fit='compact'] .mph-draft-points li:nth-child(n+3) { display: none; }
+.mph-draft[data-fit='compact'] .mph-draft-points .mph-point-text {
+  display: block;
+  flex: 1 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mph-draft[data-fit='compact'] .mph-quote { display: none; }
+.mph-draft[data-fit='title'] .mph-draft-conclusion,
+.mph-draft[data-fit='title'] .mph-draft-points,
+.mph-draft[data-fit='title'] .mph-quote { display: none; }

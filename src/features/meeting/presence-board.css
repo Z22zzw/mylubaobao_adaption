@@ -1,0 +1,367 @@
+/* ===== 现场同学：举手平铺行 + 在线叠放行的画布模块 =====
+ * 普通画布节点，由控台「模块显示」开关控制，可拖动/缩放/对齐。
+ * 举手同学单独一行横向平铺（不重叠）、带头像动画；在线同学另一行横向叠放、名字在头像下方。
+ * 两行各自不滚动不换行、放不下行尾 +N；所有头像/光环/徽标/姓名都在模块容器内，绝不裁剪。
+ * 无卡片外框、无渐变；配色只用主题令牌（--t1/--t2/--blue/--surface/--line）。 */
+
+.presence-board {
+  --pp-size: 3.05em;
+  --pp-pitch: 2.5em;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .3em;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: .28em .42em .3em;
+  box-sizing: border-box;
+  overflow: hidden;
+  color: var(--t1);
+  font-size: var(--board-text);
+  line-height: 1.3;
+}
+
+.presence-board-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: .42em;
+  min-width: 0;
+}
+
+.presence-board-title {
+  display: inline-flex;
+  align-items: center;
+  gap: .28em;
+  flex: none;
+  color: var(--t1);
+  font-size: var(--board-title);
+  font-weight: var(--node-weight-strong, 700);
+  line-height: 1.3;
+  letter-spacing: .03em;
+  white-space: nowrap;
+  opacity: .66;
+}
+
+.presence-board-title svg {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+}
+
+.presence-board-count {
+  display: inline-flex;
+  align-items: center;
+  gap: .5em;
+  min-width: 0;
+  color: var(--t2);
+  font-size: var(--board-meta);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: .02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: .72;
+}
+
+.presence-board-raise-count {
+  display: inline-flex;
+  align-items: center;
+  gap: .22em;
+  color: var(--blue-text, var(--blue, #2563eb));
+  font-weight: 700;
+  opacity: 1;
+}
+
+.presence-board-raise-count svg {
+  flex: none;
+  width: 1.05em;
+  height: 1.05em;
+}
+
+.presence-board-warn {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--danger);
+  font-size: var(--board-meta);
+  font-weight: 500;
+  line-height: 1.3;
+  opacity: .82;
+}
+
+.presence-board-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  padding-inline: .08em;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+/* 行容器：整体字号按可用高度缩放（--pp-scale 由组件实测写入），保证两行都不溢出。 */
+.presence-rows {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: .14em;
+  font-size: calc(var(--board-text) * var(--pp-scale, 1));
+  line-height: 1.3;
+}
+
+.presence-row {
+  position: relative;
+  flex: none;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+}
+
+/* 在线叠放行：首尾头像/光环的外溢由行内边距兜住，不贴边裁切。 */
+.presence-row-online {
+  padding-inline: calc((var(--pp-size) - var(--pp-pitch)) / 2 + .34em);
+}
+
+.presence-row-raised {
+  padding-inline: .04em;
+}
+
+.presence-row-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.presence-row-list-online {
+  gap: 0;
+}
+
+/* 举手平铺行：头像是独立整列，彼此留有安全间隙，互不重叠。 */
+.presence-row-list-raised {
+  column-gap: .36em;
+}
+
+/* 隐藏量尺：与可见队列同样式，只量每列真实宽度；0 尺寸且裁剪，避免撑出滚动宽度。 */
+.presence-row-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.presence-item {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .16em;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+/* 在线行：列宽小于头像直径（重叠叠放），名字宽度跟随列宽居中截断。 */
+.presence-row-list-online .presence-item {
+  width: var(--pp-pitch);
+  padding-top: .26em;
+}
+
+/* 举手行：自动列宽，四周留出光环 / 波纹 / 上浮 / 徽标的完整安全边距。 */
+.presence-row-list-raised .presence-item {
+  width: auto;
+  padding: .38em .42em .34em;
+}
+
+.presence-avatar-wrap {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--pp-size);
+  height: var(--pp-size);
+  border-radius: 50%;
+}
+
+.presence-avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--surface-2, #eef0ec);
+  box-shadow: 0 0 0 .12em var(--surface, #fff), 0 1px 2px rgb(0 0 0 / .08);
+}
+
+.presence-name {
+  display: block;
+  width: 100%;
+  padding: 0 .04em;
+  box-sizing: border-box;
+  color: var(--t2);
+  /* 相对 .presence-rows 的缩放字号（--board-text × --pp-scale），两行压缩时名字一起缩小不被截断。 */
+  font-size: .72em;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.presence-row-list-raised .presence-name {
+  width: auto;
+  max-width: 4.6em;
+}
+
+/* 举手态：头像上浮 + 蓝色光环 + 右下角挥手小徽标；名字变蓝加粗。 */
+.presence-item[data-raised] {
+  z-index: 3;
+}
+
+.presence-item[data-raised] .presence-avatar-wrap {
+  transform: translateY(-.24em);
+  box-shadow: 0 0 0 .14em var(--blue, #2563eb), 0 .18em .5em rgb(37 99 235 / .26);
+  animation: presence-pop .38s cubic-bezier(.2, .8, .2, 1) 1;
+}
+
+.presence-item[data-raised] .presence-avatar {
+  box-shadow: none;
+}
+
+/* 波纹限制在举手列的安全边距内：scale 1.12 后的直径小于 .42em 的左右留白。 */
+.presence-item[data-raised] .presence-avatar-wrap::after {
+  content: '';
+  position: absolute;
+  inset: -.14em;
+  border-radius: 50%;
+  border: .1em solid var(--blue, #2563eb);
+  opacity: 0;
+  pointer-events: none;
+  animation: presence-ripple 1.2s ease-out 2;
+}
+
+.presence-item[data-raised] .presence-name {
+  color: var(--blue-text, var(--blue, #2563eb));
+  font-weight: 700;
+}
+
+.presence-hand-badge {
+  position: absolute;
+  right: -.06em;
+  bottom: -.02em;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.36em;
+  height: 1.36em;
+  border-radius: 50%;
+  background: var(--blue, #2563eb);
+  color: #fff;
+  box-shadow: 0 0 0 .12em var(--surface, #fff);
+  transform-origin: 70% 80%;
+  animation: presence-hand-wave 2.4s ease-in-out infinite;
+}
+
+.presence-hand-badge svg {
+  display: block;
+  width: .86em;
+  height: .86em;
+  color: #fff;
+}
+
+/* 溢出汇总：+N 圆片，与头像同尺寸，名字下方同样一行小字；列宽按文字自适应，避免「其余 N 人」被截断。 */
+.presence-item-more {
+  width: auto;
+  min-width: calc(var(--pp-size) + .7em);
+  padding-inline: .1em;
+  box-sizing: border-box;
+}
+
+.presence-row-list-raised .presence-item-more {
+  padding: .38em .42em .34em;
+}
+
+.presence-row-list-online .presence-item-more {
+  padding-top: .26em;
+}
+
+.presence-item-more .presence-avatar-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: .09em dashed var(--line, #d7dad2);
+  background: var(--surface-2, #eef0ec);
+  box-shadow: 0 0 0 .12em var(--surface, #fff);
+  color: var(--t2);
+  font-size: .82em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.presence-board-empty {
+  margin: 0;
+  color: var(--t2);
+  font-size: calc(var(--board-text) * .92);
+  font-weight: 500;
+  line-height: 1.45;
+  opacity: .52;
+  overflow-wrap: anywhere;
+}
+
+@keyframes presence-pop {
+  0% { transform: translateY(.1em) scale(.86); }
+  60% { transform: translateY(-.3em) scale(1.04); }
+  100% { transform: translateY(-.24em) scale(1); }
+}
+
+@keyframes presence-ripple {
+  0% { transform: scale(1); opacity: .5; }
+  100% { transform: scale(1.12); opacity: 0; }
+}
+
+@keyframes presence-hand-wave {
+  0%, 56%, 100% { transform: rotate(0deg); }
+  64% { transform: rotate(-11deg); }
+  72% { transform: rotate(9deg); }
+  80% { transform: rotate(-6deg); }
+  88% { transform: rotate(3deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .presence-item[data-raised] .presence-avatar-wrap,
+  .presence-hand-badge,
+  .presence-item[data-raised] .presence-avatar-wrap::after {
+    animation: none;
+  }
+  .presence-item[data-raised] .presence-avatar-wrap::after {
+    display: none;
+  }
+}

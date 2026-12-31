@@ -1,0 +1,24 @@
+.minutes-evidence summary { cursor: pointer; font-weight: 500; }
+.minutes-evidence ul {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0;
+  margin: var(--space-2) 0 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.minutes-evidence blockquote {
+  margin: var(--space-1) 0 0;
+  padding-inline-start: var(--space-2);
+  border-inline-start: 2px solid var(--line);
+}
+
+.minutes-evidence p { margin: 0; white-space: pre-wrap; }
+.minutes-evidence time {
+  color: var(--t2);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

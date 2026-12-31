@@ -1,0 +1,3 @@
+CREATE TABLE IF NOT EXISTS student_admins (
+  student_id TEXT PRIMARY KEY NOT NULL REFERENCES students(id)
+) STRICT;

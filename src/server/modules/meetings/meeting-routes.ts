@@ -1,0 +1,177 @@
+import { randomUUID } from 'node:crypto';
+import { type FastifyInstance, type FastifyReply } from 'fastify';
+import { isMeetingLifecycleAction } from '../../../contracts/actions.ts';
+import { isCanvasLayout, isDynamicTextId, layoutLimits, type Surface } from '../../../contracts/layout.ts';
+import { breakCountdownLimits, countdownLimits, type MeetingCommand } from '../../../contracts/meeting.ts';
+import type { createMeetingArchiveService } from '../archives/meeting-archive-service.ts';
+import { InteractionError } from '../interactions/interaction-store.ts';
+import { MeetingStoreError, type createMeetingStore } from './meeting-service.ts';
+
+type Store = ReturnType<typeof createMeetingStore>;
+type Archives = ReturnType<typeof createMeetingArchiveService>;
+type MeetingParams = { Params: { id: string } };
+type MeetingRouteEffects = {
+  onLayoutSaved?: (meetingId: string) => void;
+  finishCaptions?: (meetingId: string) => Promise<void>;
+  onEnded?: (meetingId: string) => void;
+  onArchiveDeleted?: (meetingId: string) => void;
+};
+
+const baseCommandKeys = ['requestId', 'expectedRevision', 'action'];
+const metadataLength = 120;
+const commandBodyLimit = 256 * 1024;
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function hasOnly(value: Record<string, unknown>, keys: string[]) {
+  return Object.keys(value).every(key => keys.includes(key));
+}
+
+function id(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
+}
+
+function revision(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+}
+
+function text(value: unknown, max: number): value is string {
+  return typeof value === 'string' && value.length <= max;
+}
+
+function surface(value: unknown): value is Surface {
+  return value === 'display' || value === 'mobile';
+}
+
+function isMeetingCommand(body: unknown): body is MeetingCommand {
+  if (!record(body) || !id(body.requestId) || !revision(body.expectedRevision)) return false;
+
+  const allows = (...keys: string[]) => hasOnly(body, [...baseCommandKeys, ...keys]);
+  if (isMeetingLifecycleAction(body.action)) return allows();
+  switch (body.action) {
+    case 'update-metadata':
+      return allows('topic', 'speaker') && text(body.topic, metadataLength) && text(body.speaker, metadataLength);
+    case 'replace-layout':
+      return allows('surface', 'layout') && surface(body.surface) && isCanvasLayout(body.layout, body.surface);
+    case 'remove-course':
+    case 'remove-ppt-course':
+      return allows('assetId') && id(body.assetId);
+    case 'set-display-override':
+      return allows('surface', 'module', 'text') && surface(body.surface) && isDynamicTextId(body.module) &&
+        (body.text === null || text(body.text, layoutLimits.textLength));
+    case 'countdown':
+      if (body.operation === 'configure') {
+        const duration = body.durationMs;
+        const rest = body.breakDurationMs;
+        return allows('operation', 'durationMs', 'breakDurationMs') && (duration !== undefined || rest !== undefined) &&
+          (duration === undefined || (revision(duration) && duration >= countdownLimits.min && duration <= countdownLimits.max)) &&
+          (rest === undefined || (revision(rest) && rest >= breakCountdownLimits.min && rest <= breakCountdownLimits.max));
+      }
+      return allows('operation') && (body.operation === 'start' || body.operation === 'pause' || body.operation === 'reset');
+    case 'set-stage-scene':
+      return allows('scene') && (body.scene === 'layout' || body.scene === 'course' ||
+        body.scene === 'interaction' || body.scene === 'summary' || body.scene === 'work' ||
+        body.scene === 'break');
+    case 'course-page':
+      return allows('page') && typeof body.page === 'number' && Number.isSafeInteger(body.page) &&
+        body.page >= 1 && body.page <= 100_000;
+    default:
+      return false;
+  }
+}
+
+function invalid(message: string): never {
+  throw new MeetingStoreError(400, 'INVALID_REQUEST', message);
+}
+
+async function respond(reply: FastifyReply, work: () => unknown) {
+  reply.header('Cache-Control', 'no-store');
+  try {
+    return reply.send(await work());
+  } catch (error) {
+    if (!(error instanceof MeetingStoreError || error instanceof InteractionError)) throw error;
+    return reply.code(error.statusCode).send({
+      code: error.code,
+      message: error.message,
+      retryable: error instanceof InteractionError && error.statusCode >= 500,
+      requestId: reply.request.id,
+    });
+  }
+}
+
+export function registerMeetingRoutes(app: FastifyInstance, store: Store, archives: Archives,
+  { onLayoutSaved, finishCaptions, onEnded, onArchiveDeleted }: MeetingRouteEffects = {}) {
+  app.get('/api/meetings/current', (_request, reply) => respond(reply, store.getCurrent));
+  // 作业画面档的「上一堂课」来源：当前课程之前最近一场已归档会议（无则 204/undefined 序列化为 null）。
+  app.get('/api/meetings/previous', (_request, reply) => respond(reply, () => store.readPreviousArchive() ?? null));
+  app.get('/api/meetings', (_request, reply) => respond(reply, store.listMeetings));
+  app.get<MeetingParams>('/api/meetings/:id', (request, reply) => respond(reply, () => {
+    if (!id(request.params.id)) invalid('会议 ID 格式无效。');
+    return store.getMeeting(request.params.id);
+  }));
+  app.get<MeetingParams>('/api/meetings/:id/materials', (request, reply) => respond(reply, async () => {
+    if (!id(request.params.id)) invalid('会议 ID 格式无效。');
+    const archive = store.readArchive(request.params.id);
+    await finishCaptions?.(request.params.id);
+    return archives.describe(archive);
+  }));
+  app.route<MeetingParams>({
+    method: ['GET', 'HEAD'],
+    url: '/api/meetings/:id/export',
+    exposeHeadRoute: false,
+    handler: (request, reply) => respond(reply, async () => {
+      if (!id(request.params.id)) invalid('会议 ID 格式无效。');
+      // Only settle ended meetings, then recheck in case the archive was deleted while waiting.
+      store.readArchive(request.params.id);
+      await finishCaptions?.(request.params.id);
+      const archive = store.readArchive(request.params.id);
+      const detail = archives.describe(archive, { includePlaybackTimeline: false });
+      if (request.method === 'HEAD') {
+        archives.checkExport(detail);
+        reply.type('application/zip');
+        return;
+      }
+
+      const stream = archives.exportZip(detail);
+      const safeTopic = detail.meeting.topic.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069\\/:*?"<>|]/gu, '-').trim();
+      const topic = Array.from(safeTopic).slice(0, 58).join('') || '未命名会议';
+      const fileName = encodeURIComponent(Buffer.from(topic + '-会议资料.zip').toString())
+        .replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16));
+      reply.type('application/zip').header('Content-Disposition', `attachment; filename="meeting.zip"; filename*=UTF-8''${fileName}`);
+      return stream;
+    }),
+  });
+  app.delete<MeetingParams>('/api/meetings/:id', (request, reply) => respond(reply, async () => {
+    if (!id(request.params.id)) invalid('会议 ID 格式无效。');
+    if (finishCaptions && store.readArchive(request.params.id).canDelete) await finishCaptions(request.params.id);
+    store.deleteArchive(request.params.id);
+    onArchiveDeleted?.(request.params.id);
+    reply.code(204);
+  }));
+  // 讲台端翻页上报共享页码：只接受 { page }，以当前 revision 复用 course-page 命令，讲台因此不必持有整份会议命令权限。
+  app.patch<MeetingParams>('/api/meetings/:id/course-page', (request, reply) => respond(reply, () => {
+    if (!id(request.params.id)) invalid('会议 ID 格式无效。');
+    const body = request.body;
+    if (!record(body) || !hasOnly(body, ['page']) || typeof body.page !== 'number' ||
+        !Number.isSafeInteger(body.page) || body.page < 1 || body.page > 100_000) invalid('课件页码无效。');
+    const current = store.getCurrent();
+    if (current.id !== request.params.id) throw new MeetingStoreError(409, 'REVISION_CONFLICT', '会议状态已更新，请刷新后重试。');
+    return store.applyCommand(request.params.id, {
+      action: 'course-page', page: body.page, requestId: randomUUID(), expectedRevision: current.revision,
+    });
+  }));
+  app.post<MeetingParams>('/api/meetings/:id/commands', { bodyLimit: commandBodyLimit }, (request, reply) => respond(reply, async () => {
+    if (!id(request.params.id) || !isMeetingCommand(request.body)) invalid('会议命令内容无效。');
+    const result = store.applyCommand(request.params.id, request.body);
+    if (request.body.action === 'replace-layout' || request.body.action === 'remove-course' ||
+      request.body.action === 'remove-ppt-course') onLayoutSaved?.(result.id);
+    if (request.body.action === 'pause' || request.body.action === 'end' || request.body.action === 'exit') {
+      const phase = store.readPhase(request.params.id);
+      if (phase === 'paused' || phase === 'ended') await finishCaptions?.(request.params.id);
+      if (phase === 'ended' && request.body.action !== 'pause') onEnded?.(request.params.id);
+    }
+    return result;
+  }));
+}

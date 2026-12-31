@@ -1,0 +1,64 @@
+#!/bin/zsh -f
+
+export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"
+setopt PIPE_FAIL
+
+fail() {
+  print -ru2 -- "$1"
+  /usr/bin/osascript - "$1" <<'APPLESCRIPT'
+on run argv
+  display alert "mylubaobao 无法启动" message (item 1 of argv) as critical
+end run
+APPLESCRIPT
+  exit 1
+}
+
+project=${0:A:h:h:h:h}
+cd "$project" || fail '找不到项目文件夹。'
+[[ -f src/server/main.ts ]] || fail '请将 mylubaobao.app 放回项目文件夹后双击。'
+/usr/bin/head -c 1 src/server/main.ts >/dev/null || fail 'macOS 未允许读取当前项目文件夹。'
+[[ -f dist/index.html ]] || fail '请在项目文件夹运行 npm run build，再双击启动。'
+
+port=${MYLUBAOBAO_PORT:-5173}
+[[ "$port" == <1-65535> && ${#port} -le 5 ]] || fail '本机服务端口必须是 1–65535 的整数。'
+port=$(( 10#$port ))
+url="http://127.0.0.1:$port"
+log_dir="$HOME/Library/Logs/mylubaobao"
+log_file="$log_dir/server-$port.log"
+lock_file="$log_dir/launch-$port.lock"
+umask 077
+[[ -d "$log_dir" ]] || /bin/mkdir -p "$log_dir" || fail "无法创建启动日志目录。$log_dir"
+[[ -e "$lock_file" ]] || /usr/bin/touch "$lock_file" || fail "无法创建启动锁文件。$lock_file"
+zmodload zsh/system && zsystem flock -t 20 "$lock_file" || fail '上一次启动仍在处理，请稍后双击。'
+
+server_pid=$(/usr/sbin/lsof -nP -t -i4TCP:"$port" -sTCP:LISTEN | /usr/bin/sort -u)
+if [[ -n "$server_pid" ]]; then
+  # Resolve the listener's working directory with Unicode paths intact in Finder's environment.
+  if [[ "$server_pid" != <-> ]] || ! LC_ALL=en_US.UTF-8 /usr/sbin/lsof -a -p "$server_pid" -c '/^node$/' -d cwd -Fn |
+      /usr/bin/grep -Fx "n$project" >/dev/null; then
+    fail "本机端口 $port 已被其他程序占用。释放该端口后请重新双击。"
+  fi
+elif /usr/bin/nc -z -G 1 127.0.0.1 "$port" >/dev/null 2>&1; then
+  fail "本机端口 $port 已被其他程序占用。释放该端口后请重新双击。"
+else
+  node_version=$(node --version 2>/dev/null)
+  [[ "$node_version" == v24.* ]] || fail '请安装 Node.js 24，再双击启动。'
+  [[ -f node_modules/fastify/package.json ]] || fail '请在项目文件夹运行 npm ci，再双击启动。'
+  : > "$log_file" || fail "无法写入启动日志。$log_file"
+  /usr/bin/nohup "$(command -v node)" src/server/main.ts </dev/null >>"$log_file" 2>&1 &!
+  server_pid=$!
+fi
+
+SECONDS=0
+while (( SECONDS < 15 )); do
+  # 同一入口既接受生产构建，也接受正在运行的 dev server，避免为两者各开一个端口。
+  page=$(/usr/bin/curl -q --noproxy '*' --fail --silent --max-time 1 "$url/") || page=''
+  if [[ -n "$page" ]] && { [[ "$page" == "$(/bin/cat dist/index.html)" ]] || [[ "$page" == *'/@vite/client'* ]]; }; then
+    /usr/bin/open "$url" || fail "无法打开默认浏览器。请在浏览器中访问 $url。"
+    exit 0
+  fi
+  kill -0 "$server_pid" 2>/dev/null || break
+  /bin/sleep 0.25
+done
+
+fail "本机页面未能在端口 $port 就绪。启动日志位于 $log_file。"

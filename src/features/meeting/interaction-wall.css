@@ -1,0 +1,795 @@
+/* ===== 现场互动：真实头像 + 姓名胶囊 + 正文的扁平发言墙 =====
+ * 三种容器职责各自成版，仅共用变量与数据层：
+ * - page：讲台互动档，左 56% 高频问题（置顶优先、按关注人数降序，序号前三蓝），
+ *         右 44% 现场心得（置顶优先、最新在前），右下鲁宝宝独立发言区（最新 1–2 条，小结优先）；
+ *         全局不滚动、不裁半行：整条放不下即汇总「另有 N 条」；单条长文先降一档字号，再省略 +「长文」。
+ * - window：画布节点分组堆叠（高频问题 → 鲁宝宝 → 最新心得），实测高度装入，溢出组显示条数。
+ * - tight：标准整卡只露最高赞一条问题（头像 / 姓名 / 关注人数 / 正文≤3 行）+ 底部汇总行。
+ * 所有发言人（学生与鲁宝宝）都有头像；无卡片外框、无渐变；分隔只用留白与极淡细线。 */
+
+.wall-board {
+  --wall-text: var(--board-text);
+  --wall-title: var(--board-title);
+  --wall-meta: var(--board-meta);
+  --wall-ts: calc(var(--wall-text) * var(--wall-scale, 1));
+  --wall-name-ratio: .64;
+  --wall-tag-ratio: .56;
+  --wall-count-ratio: .66;
+  --wall-rank-ratio: .64;
+  --wall-list-gap: .62em;
+  --wall-zone-gap: .6em;
+  --wall-scale: 1;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .4em;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: .3em .5em .34em;
+  box-sizing: border-box;
+  overflow: hidden;
+  color: var(--t1);
+  font-size: var(--board-text);
+  line-height: 1.45;
+}
+
+.wall-zone,
+.wall-window {
+  --wall-ts: calc(var(--wall-text) * var(--wall-scale, 1));
+}
+
+.wall-zone[data-density='long'] { --wall-scale: .86; }
+
+.wall-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--wall-list-gap);
+  min-width: 0;
+}
+
+/* ---- 单条发言：元信息行（序号 / 头像 / 姓名胶囊 / 标记 / 人数）在上，正文在下 ---- */
+.wall-row {
+  display: flex;
+  flex-direction: column;
+  gap: .16em;
+  min-width: 0;
+}
+
+.wall-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: .4em;
+  min-width: 0;
+  margin: 0;
+  line-height: 1.2;
+}
+
+.wall-rank {
+  flex: none;
+  min-width: 1.5em;
+  font-size: calc(var(--wall-ts) * var(--wall-rank-ratio));
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: .02em;
+  font-variant-numeric: tabular-nums;
+  opacity: .4;
+}
+
+.wall-rank.is-top {
+  color: var(--blue-text);
+  opacity: .96;
+}
+
+.wall-avatar {
+  font-size: calc(var(--wall-ts) * .94);
+}
+
+.wall-name {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 15em;
+  padding: .16em .64em .18em;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: var(--t2);
+  font-size: calc(var(--wall-ts) * var(--wall-name-ratio));
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: .012em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wall-name-bot {
+  background: var(--blue-soft);
+  color: var(--blue-text);
+}
+
+.wall-tag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: .16em .6em .18em;
+  border-radius: 999px;
+  font-size: calc(var(--wall-ts) * var(--wall-tag-ratio));
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: .02em;
+  white-space: nowrap;
+}
+
+.wall-tag-pin {
+  background: color-mix(in srgb, var(--blue) 13%, transparent);
+  color: var(--blue-text);
+}
+
+.wall-tag-summary {
+  background: var(--blue);
+  color: #fff;
+}
+
+.wall-tag-welcome {
+  background: var(--blue-soft);
+  color: var(--blue-text);
+}
+
+.wall-tag-opinion {
+  background: var(--blue-soft);
+  color: var(--blue-text);
+}
+
+.wall-tag-question {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: var(--t1);
+}
+
+.wall-tag-long {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  color: var(--t2);
+}
+
+.wall-count {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: .24em;
+  color: var(--t2);
+  font-size: calc(var(--wall-ts) * var(--wall-count-ratio));
+  font-weight: 500;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: .62;
+}
+
+.wall-count svg {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+}
+
+.wall-row-text {
+  margin: .16em 0 0;
+  min-width: 0;
+  font-size: var(--wall-ts);
+  font-weight: var(--node-weight, 500);
+  line-height: 1.52;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.wall-text { white-space: pre-wrap; }
+
+.wall-mention {
+  color: var(--blue-text);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.wall-row.is-enter { animation: wall-row-in 140ms cubic-bezier(0.22, 0.8, 0.28, 1) both; }
+@keyframes wall-row-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---- 共享：标题行、汇总行、空态 / 读取 / 错误 ---- */
+.wall-head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: .5em;
+  min-width: 0;
+}
+
+.wall-title {
+  font-size: var(--wall-title);
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: .03em;
+  opacity: .64;
+  white-space: nowrap;
+}
+
+.wall-total {
+  margin-left: auto;
+  font-size: var(--wall-meta);
+  font-weight: 500;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .02em;
+  opacity: .46;
+  white-space: nowrap;
+}
+
+.wall-more {
+  margin: var(--wall-list-gap) 0 0;
+  font-size: var(--wall-meta);
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: .01em;
+  color: var(--t2);
+  opacity: .56;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wall-state {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .25em;
+  padding: .5em;
+  text-align: center;
+  color: var(--t2);
+}
+
+.wall-state > p { margin: 0; }
+.wall-empty-title { font-size: var(--wall-text); font-weight: 550; line-height: 1.4; opacity: .78; overflow-wrap: anywhere; }
+.wall-state[role='status'] p { font-size: var(--wall-meta); opacity: .6; }
+
+.wall-error {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4em .6em;
+  padding: .42em .55em;
+  border-radius: .35em;
+  background: color-mix(in srgb, var(--danger, #d92d20) 7%, transparent);
+  color: var(--danger, #d92d20);
+  font-size: var(--wall-meta);
+  line-height: 1.4;
+}
+
+.wall-error-inline { flex: none; }
+
+.wall-retry {
+  padding: .12em .55em;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.wall-retry:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+
+/* =====================================================================
+   page：讲台「互动」单页
+   ===================================================================== */
+.wall-page {
+  --wall-text: clamp(17px, min(1.62vw, 3vw), 32px);
+  --wall-title: clamp(13px, .98vw, 19px);
+  --wall-meta: clamp(11px, .74vw, 14px);
+  --wall-name-ratio: .46;
+  --wall-tag-ratio: .4;
+  --wall-count-ratio: .42;
+  --wall-rank-ratio: .6;
+  --wall-list-gap: .8em;
+  --wall-zone-gap: .55em;
+  padding: clamp(20px, 2.2vw, 44px) clamp(24px, 2.6vw, 52px) clamp(18px, 1.9vw, 36px);
+  gap: 0;
+}
+
+.wall-page-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 56fr) minmax(0, 44fr);
+  grid-template-rows: minmax(0, 1fr) minmax(0, 30%);
+}
+
+.wall-page-grid[data-has-bot] .wall-zone-reflections { grid-row: 1; }
+
+.wall-zone {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.wall-zone-questions {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  padding-right: clamp(22px, 2.4vw, 46px);
+  border-right: 1px solid color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.wall-zone-reflections {
+  grid-column: 2;
+  grid-row: 1 / -1;
+  padding-left: clamp(22px, 2.4vw, 46px);
+}
+
+.wall-page-grid[data-has-bot] .wall-zone-reflections {
+  border-bottom: 1px solid color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.wall-zone-bot {
+  grid-column: 2;
+  grid-row: 2;
+  padding-left: clamp(22px, 2.4vw, 46px);
+  padding-top: clamp(12px, 1.15vw, 22px);
+}
+
+.wall-zone-head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: .6em;
+  min-width: 0;
+  margin-bottom: .55em;
+}
+
+.wall-zone-title {
+  margin: 0;
+  font-size: var(--wall-title);
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: .04em;
+  opacity: .64;
+  white-space: nowrap;
+}
+
+.wall-zone-total {
+  margin-left: auto;
+  font-size: var(--wall-meta);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .02em;
+  opacity: .44;
+  white-space: nowrap;
+}
+
+.wall-zone-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.wall-zone-body > .wall-list { width: 100%; }
+
+.wall-zone .wall-row-text {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+  margin-top: .2em;
+  line-height: 1.55;
+}
+
+/* 单条长文仍放不下：行数省略 +「长文」标签，绝不裁出半行。 */
+.wall-zone[data-clamped='true'] .wall-zone-body > .wall-list .wall-row:first-child .wall-row-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--wall-clamp, 2);
+  overflow: hidden;
+}
+
+.wall-zone-empty {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  font-size: calc(var(--wall-ts) * .56);
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--t2);
+  opacity: .5;
+}
+
+/* 隐藏量尺：与可见内容同结构同样式，仅提供每条真实高度。 */
+.wall-measure {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: -1;
+  visibility: hidden;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--wall-list-gap);
+}
+
+.wall-measure .wall-more { margin: 0; }
+
+/* =====================================================================
+   window：画布节点分组堆叠
+   ===================================================================== */
+.wall-window {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--wall-zone-gap);
+  overflow: hidden;
+}
+
+.wall-window > .wall-measure { gap: var(--wall-zone-gap); }
+
+.wall-groups {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--wall-zone-gap);
+  min-height: 0;
+}
+
+.wall-group {
+  display: flex;
+  flex-direction: column;
+  gap: .28em;
+  min-width: 0;
+}
+
+.wall-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .6em;
+  min-width: 0;
+  margin: 0;
+}
+
+.wall-group-title {
+  min-width: 0;
+  font-size: var(--wall-meta);
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: .04em;
+  opacity: .56;
+  white-space: nowrap;
+}
+
+.wall-group-total,
+.wall-group-hidden {
+  flex: none;
+  font-size: calc(var(--wall-meta) * .95);
+  font-weight: 500;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wall-group-total { opacity: .42; }
+.wall-group-hidden { color: var(--blue-text); opacity: .8; }
+
+.wall-window .wall-list { gap: var(--wall-list-gap); }
+.wall-window > .wall-more-total { margin-top: 0; }
+
+.wall-window[data-fallback] .wall-row-text {
+  -webkit-line-clamp: 1;
+}
+
+/* =====================================================================
+   tight：标准方案右侧整卡（最高赞一条 + 汇总行）
+   ===================================================================== */
+.wall-board.wall-tight {
+  --wall-text: calc(var(--board-text) * .96);
+  --wall-name-ratio: .64;
+  --wall-tag-ratio: .56;
+  --wall-count-ratio: .64;
+  position: relative;
+  inset: auto;
+  width: 100%;
+  height: auto;
+  padding: 0;
+  gap: .2em;
+}
+
+.wall-tight-head .wall-title { font-size: var(--board-meta); opacity: .6; }
+.wall-tight-head .wall-total { font-size: var(--board-meta); }
+
+.wall-tight-list { gap: 0; margin-top: .1em; }
+
+.wall-row-tight .wall-row-text {
+  -webkit-line-clamp: 3;
+  margin-top: .18em;
+  line-height: 1.5;
+}
+
+.wall-tight-foot {
+  margin: .22em 0 0;
+  font-size: var(--wall-meta);
+  line-height: 1.4;
+  color: var(--t2);
+  opacity: .52;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wall-tight-note {
+  margin: 0;
+  color: var(--t2);
+  font-size: var(--wall-meta);
+  line-height: 1.4;
+  opacity: .6;
+}
+
+/* 互动墙标题行：标题靠左，总条数靠右；举手/在线同学已拆为独立画布模块，不再挤进这里。 */
+.wall-head { flex-wrap: nowrap; }
+.wall-head-page { width: 100%; margin: 0 0 clamp(8px, .9vw, 16px); }
+.wall-head-page .wall-title { font-size: var(--wall-title); }
+.wall-head-tight { font-size: var(--board-meta); }
+
+/* 标准整卡内的互动分区：铺满分区宽度、按内容高度参与整卡排版。 */
+.info-questions .wall-board {
+  position: relative;
+  inset: auto;
+  height: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wall-row.is-enter { animation: none; }
+  .wall-chat-list,
+  .wall-hot-list { transition: none; }
+}
+
+@media (max-width: 899px) {
+  .wall-page {
+    padding: 16px 16px 14px;
+    --wall-text: clamp(15px, 2.4vw, 24px);
+  }
+  .wall-zone-questions { padding-right: 16px; }
+  .wall-zone-reflections,
+  .wall-zone-bot { padding-left: 16px; }
+}
+
+/* =====================================================================
+   现场互动聊天框：提问、心得与鲁宝宝按时间混排同一条消息流（不分段）
+   ===================================================================== */
+.wall-head-chat {
+  width: 100%;
+  flex: none;
+}
+
+/* 流式自适应滚动：无滚动条，按整条消息分屏自动平移；滚轮/触摸可临时接管。 */
+.wall-chat {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.wall-chat-list {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0 .1em 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--wall-list-gap);
+  transition: transform .46s cubic-bezier(.22, .8, .28, 1);
+}
+
+.wall-chat-list .wall-row {
+  padding-bottom: var(--wall-list-gap);
+  border-bottom: 1px solid color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.wall-chat-list .wall-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+/* 正文完整展示：聊天流内每条发言都不限行、不省略，超出节点高度由容器滚动查看。 */
+.wall-chat-list .wall-row-text {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+}
+
+.wall-chat-list .wall-row.is-clamped .wall-row-text,
+.wall-chat-tight .wall-row-text {
+  -webkit-line-clamp: 2;
+}
+
+.wall-count-like {
+  color: var(--blue-text);
+  opacity: .9;
+}
+
+.wall-board.wall-tight .wall-chat-tight {
+  flex: none;
+  overflow: visible;
+  touch-action: auto;
+}
+
+.wall-chat-tight .wall-row {
+  padding-bottom: .3em;
+  border-bottom: 0;
+}
+
+/* =====================================================================
+   高频问题条（聊天框顶部）：置顶优先、关注人数降序；紧凑单行，不抢聊天流篇幅
+   ===================================================================== */
+.wall-hot {
+  flex: none;
+  min-width: 0;
+  max-height: 40%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: .18em;
+  padding-bottom: .34em;
+  margin-bottom: .34em;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 9%, transparent);
+  overflow: hidden;
+}
+
+/* 高频区可视区：超出 40% 限高时按整条问题自动循环滚动，不省略、不缩小字号。 */
+.wall-hot-view {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+
+/* 仅两条及以内：静态展示、不循环滚动，放宽限高让两条都能完整看到。 */
+.wall-hot.is-static { max-height: 70%; }
+.wall-hot.is-static .wall-hot-view { overflow: visible; touch-action: auto; }
+
+.wall-hot-head {
+  display: flex;
+  align-items: baseline;
+  gap: .5em;
+  min-width: 0;
+}
+
+.wall-hot-title {
+  font-size: var(--wall-title);
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: .04em;
+  opacity: .62;
+  white-space: nowrap;
+}
+
+.wall-hot-head .wall-total {
+  margin-left: auto;
+  font-size: calc(var(--wall-meta) * .95);
+}
+
+.wall-hot-list {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .14em;
+  min-width: 0;
+  transition: transform .46s cubic-bezier(.22, .8, .28, 1);
+}
+
+.wall-hot-item {
+  display: flex;
+  align-items: flex-start;
+  gap: .4em;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+/* 多行问题：序号、头像、标签、关注人数对齐正文首行，不随文本高度垂直居中漂移。 */
+.wall-hot-item > :not(.wall-hot-text) {
+  margin-top: calc(var(--wall-text) * .32);
+}
+
+.wall-hot-item.is-enter { animation: wall-row-in 140ms cubic-bezier(0.22, 0.8, 0.28, 1) both; }
+
+.wall-hot-rank {
+  flex: none;
+  min-width: 1.5em;
+  font-size: calc(var(--wall-meta) * .96);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  opacity: .42;
+}
+
+.wall-hot-avatar {
+  flex: none;
+  font-size: calc(var(--wall-meta) * 1.2);
+}
+
+/* 作者名胶囊：与聊天流同款，字号按高频条 meta 尺度；超长单行省略，不挤压问题正文。 */
+.wall-hot-name {
+  display: inline-flex;
+  align-items: center;
+  /* 不参与压缩：短人名完整显示，超过 8em 由自身省略号截断，不与问题正文争抢宽度。 */
+  flex: none;
+  min-width: 0;
+  max-width: 8em;
+  padding: .12em .5em .14em;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: var(--t2);
+  font-size: calc(var(--wall-meta) * .92);
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: .012em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wall-hot-name.wall-name-bot {
+  background: var(--blue-soft);
+  color: var(--blue-text);
+}
+
+.wall-hot-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  /* 问题正文是内容级文本，与现场互动正文共用正文 token 并跟随文字样式字重；换行完整显示，不省略。 */
+  font-size: var(--wall-text);
+  font-weight: var(--node-weight, 500);
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.wall-hot-item .wall-tag {
+  font-size: calc(var(--wall-meta) * .86);
+  padding: .1em .5em .12em;
+}
+
+.wall-hot-meta {
+  flex: none;
+  margin-left: auto;
+  font-size: calc(var(--wall-meta) * .92);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: .55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wall-hot-item.is-enter { animation: none; }
+}
