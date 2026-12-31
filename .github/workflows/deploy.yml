@@ -62,21 +62,33 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build app & nginx Docker images
-        run: |
-          docker buildx build \
-            --platform "${TARGET_PLATFORM}" \
-            --target runtime \
-            --build-arg "VITE_CDN_BASE=${VITE_CDN_BASE}" \
-            --load \
-            -t mylubaobao-app:latest .
+      - name: Build app Docker image (runtime)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ env.TARGET_PLATFORM }}
+          target: runtime
+          build-args: |
+            VITE_CDN_BASE=${{ env.VITE_CDN_BASE }}
+          cache-from: type=gha,scope=mylubaobao-runtime
+          cache-to: type=gha,mode=max,scope=mylubaobao-runtime
+          load: true
+          tags: mylubaobao-app:latest
 
-          docker buildx build \
-            --platform "${TARGET_PLATFORM}" \
-            --target nginx \
-            --build-arg "VITE_CDN_BASE=${VITE_CDN_BASE}" \
-            --load \
-            -t mylubaobao-nginx:latest .
+      - name: Build nginx Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ env.TARGET_PLATFORM }}
+          target: nginx
+          build-args: |
+            VITE_CDN_BASE=${{ env.VITE_CDN_BASE }}
+          cache-from: |
+            type=gha,scope=mylubaobao-runtime
+            type=gha,scope=mylubaobao-nginx
+          cache-to: type=gha,mode=max,scope=mylubaobao-nginx
+          load: true
+          tags: mylubaobao-nginx:latest
 
       - name: Save Docker images as compressed tar
         run: |

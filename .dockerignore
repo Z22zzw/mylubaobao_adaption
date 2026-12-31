@@ -35,6 +35,10 @@ tmp
 admin-auth.json
 cloud-runtime.json
 docs
-scripts/macos*
+licenses
+scripts
+eslint.config.js
+**/*.test.ts
+**/*.test.tsx
 BRIEF-NEON.md
 README.md
