@@ -84,6 +84,9 @@ COPY --chown=node:node --from=builder /app/dist ./dist
 COPY --chown=node:node package.json ./
 COPY --chown=node:node src/server ./src/server
 COPY --chown=node:node src/contracts ./src/contracts
+# participant-page.ts at runtime reads these files directly
+COPY --chown=node:node src/features/participant ./src/features/participant
+COPY --chown=node:node src/styles/tokens.css ./src/styles/tokens.css
 
 USER node
 
