@@ -119,6 +119,8 @@ interface AppOptions {
   cloudMode?: boolean;
   adminAuth?: LocalAdminAuth;
   allowedHost?: string;
+  // 临时兼容开关：允许云端同源 HTTP Origin（默认关闭，仅由 MYLUBAOBAO_ALLOW_HTTP_ORIGIN=1 显式开启）。
+  allowHttpOrigin?: boolean;
   // 完全公开模式：云端不做访问口令校验，任何人打开链接即可进入。
   // 仅跳过口令闸门，仍保留同源 Origin 校验与云端能力。
   publicAccess?: boolean;
@@ -222,10 +224,10 @@ function forwardedHttps(request: FastifyRequest) {
   return value?.split(',')[0]?.trim().toLowerCase() === 'https';
 }
 
-function isAllowedCloudOrigin(origin: string, host: string, allowedHost?: string) {
+function isAllowedCloudOrigin(origin: string, host: string, allowedHost?: string, allowHttpOrigin = false) {
   try {
     const url = new URL(origin);
-    if (url.protocol !== 'https:') return false;
+    if (url.protocol !== 'https:' && !(allowHttpOrigin && url.protocol === 'http:')) return false;
     // 反代可能把 Host 头改写为内部地址，此时不能再用 Host 判断同源。
     // 配置了 allowedHost 时以公网域名为唯一权威；未配置时才回退到 Host 比较。
     if (allowedHost) return url.host.toLowerCase() === allowedHost;
@@ -306,7 +308,8 @@ async function sendFile(reply: FastifyReply, file: string, contentType: string, 
 
 export function createApp({ databasePath, distDirectory, assetDirectory, wordConverterPath, qianwenApiKey, streamingCaptionApiKey, meteredApiKey, routing, botLimits, interactionBindings, interactionNow,
   publicInteraction: publicConfig, qwenCaptionOpen = openQwenCaption, realtimeCaptionOpen = createRealtimeCaptionOpener(), chunkedCaptionOpen = openChunkedCaption, qianwenChatStream = streamQianwenChat,
-  meetingHarness, cloudMode = false, adminAuth, allowedHost, publicAccess = false }: AppOptions) {
+  meetingHarness, cloudMode = false, adminAuth, allowedHost,
+  allowHttpOrigin = process.env.MYLUBAOBAO_ALLOW_HTTP_ORIGIN?.trim() === '1', publicAccess = false }: AppOptions) {
   const app = Fastify({ bodyLimit: 4096, logger: { level: 'error' } });
   // 发布平台网关要求每条请求带 sharecode（或 __wb_rsc Cookie）。首次带 sharecode 打开页面的请求
   // 会被网关放行并下发 Cookie，这里记住该票据，供公网入口链接与二维码透传，保证新设备扫码可进入。
@@ -1107,7 +1110,7 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
     } else {
       // 云端：同源校验用 Host；配置了 allowedHost 时额外校验，防止反代把 Host 改写为内部地址后仍放行外部来源。
       // 即使完全公开也保留同源校验，避免跨站请求伪造与资源盗用。
-      if (origin !== undefined && !isAllowedCloudOrigin(origin, host, allowedCloudHost)) {
+      if (origin !== undefined && !isAllowedCloudOrigin(origin, host, allowedCloudHost, allowHttpOrigin)) {
         return sendError(reply, 403, 'FORBIDDEN', '请求来源无效。');
       }
       // 记住发布平台网关下发的分享码票据。onRequest 阶段 query 尚未解析，直接从原始 URL 取。

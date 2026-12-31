@@ -1306,6 +1306,71 @@ test('云端仅接受公网同源 HTTPS Origin，反代改写 Host 不影响判�
   assert.equal((await app.inject({ url: '/', headers: internalHost })).statusCode, 200, '无 Origin 的请求放行');
 });
 
+test('云端 MYLUBAOBAO_ALLOW_HTTP_ORIGIN 开关：默认拒绝 HTTP，开启后仅放行同源/allowedHost 的 HTTP Origin', async t => {
+  const previous = process.env.MYLUBAOBAO_ALLOW_HTTP_ORIGIN;
+  t.after(() => {
+    if (previous === undefined) delete process.env.MYLUBAOBAO_ALLOW_HTTP_ORIGIN;
+    else process.env.MYLUBAOBAO_ALLOW_HTTP_ORIGIN = previous;
+  });
+
+  // 1) 默认关闭（未设置或非 1）：IP+HTTP 设密被 403 拒绝。
+  delete process.env.MYLUBAOBAO_ALLOW_HTTP_ORIGIN;
+  const offWs = await cloudWorkspace(t);
+  const appOff = createApp({
+    databasePath: offWs.databasePath, distDirectory: offWs.distDirectory,
+    cloudMode: true, adminAuth: createLocalAdminAuth(join(offWs.directory, 'admin-auth.json')),
+  });
+  t.after(async () => { try { await appOff.close(); } catch { /* already closed */ } });
+  const ipHost = { host: '203.0.113.10:8080' };
+  const rejectedSetup = await appOff.inject({
+    method: 'POST', url: '/api/auth/setup',
+    headers: { ...ipHost, origin: 'http://203.0.113.10:8080' },
+    payload: { password: cloudTestPassword },
+  });
+  assert.equal(rejectedSetup.statusCode, 403, '开关关闭时应拒绝 HTTP Origin');
+
+  // 2) 开启 MYLUBAOBAO_ALLOW_HTTP_ORIGIN=1（无 allowedHost）：允许同源 IP+HTTP，仍拒绝跨源 HTTP 与非 http/https 协议。
+  process.env.MYLUBAOBAO_ALLOW_HTTP_ORIGIN = '1';
+  const onWs = await cloudWorkspace(t);
+  const appOn = createApp({
+    databasePath: onWs.databasePath, distDirectory: onWs.distDirectory,
+    cloudMode: true, adminAuth: createLocalAdminAuth(join(onWs.directory, 'admin-auth.json')),
+  });
+  t.after(async () => { try { await appOn.close(); } catch { /* already closed */ } });
+  const allowedSetup = await appOn.inject({
+    method: 'POST', url: '/api/auth/setup',
+    headers: { ...ipHost, origin: 'http://203.0.113.10:8080' },
+    payload: { password: cloudTestPassword },
+  });
+  assert.equal(allowedSetup.statusCode, 200, `开启开关后同源 HTTP 应放行: ${allowedSetup.body}`);
+  for (const origin of ['http://evil.example.com', 'http://203.0.113.10:9090', 'ftp://203.0.113.10:8080', 'null']) {
+    const res = await appOn.inject({ url: '/', headers: { ...ipHost, origin } });
+    assert.equal(res.statusCode, 403, `开启开关后非同源/非法协议 Origin ${origin} 仍应被拒绝`);
+  }
+
+  // 3) 开启 MYLUBAOBAO_ALLOW_HTTP_ORIGIN=1 且配置了 allowedHost：以 allowedHost 为准，拒绝不匹配 host。
+  const hostWs = await cloudWorkspace(t);
+  const appAllowedHost = createApp({
+    databasePath: hostWs.databasePath, distDirectory: hostWs.distDirectory,
+    cloudMode: true, allowedHost: cloudAllowedHost,
+    adminAuth: createLocalAdminAuth(join(hostWs.directory, 'admin-auth.json')),
+  });
+  t.after(async () => { try { await appAllowedHost.close(); } catch { /* already closed */ } });
+  const internalHost = { host: 'internal-sandbox:3000' };
+  assert.equal(
+    (await appAllowedHost.inject({ url: '/', headers: { ...internalHost, origin: `http://${cloudAllowedHost}` } })).statusCode,
+    200, 'allowedHost 匹配的 HTTP Origin 应放行',
+  );
+  assert.equal(
+    (await appAllowedHost.inject({ url: '/', headers: { ...internalHost, origin: `https://${cloudAllowedHost}` } })).statusCode,
+    200, 'allowedHost 匹配的 HTTPS Origin 仍放行',
+  );
+  assert.equal(
+    (await appAllowedHost.inject({ url: '/', headers: { ...internalHost, origin: 'http://internal-sandbox:3000' } })).statusCode,
+    403, '配置 allowedHost 时不匹配的 HTTP Origin 应被拒绝',
+  );
+});
+
 test('就绪探针 /api/healthz 在云端无需登录且返回 ok', async t => {
   const { databasePath, distDirectory } = await cloudWorkspace(t);
   const app = openCloudApp(databasePath, distDirectory);
