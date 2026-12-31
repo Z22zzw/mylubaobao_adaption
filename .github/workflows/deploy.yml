@@ -1,0 +1,140 @@
+name: Build & Deploy to HK VPS
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      skip_qiniu:
+        description: "跳过七牛 Kodo 静态资源上传"
+        type: boolean
+        default: false
+      skip_deploy:
+        description: "仅构建验证，不推送到香港服务器"
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-mylubaobao-hk
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    env:
+      VITE_CDN_BASE: ${{ vars.VITE_CDN_BASE }}
+      TARGET_PLATFORM: ${{ vars.TARGET_PLATFORM || 'linux/amd64' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies & verify build
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+
+      - name: Upload static assets to Qiniu Kodo (optional)
+        if: ${{ !inputs.skip_qiniu && secrets.QINIU_ACCESS_KEY != '' && secrets.QINIU_SECRET_KEY != '' && vars.QINIU_BUCKET != '' }}
+        env:
+          QINIU_ACCESS_KEY: ${{ secrets.QINIU_ACCESS_KEY }}
+          QINIU_SECRET_KEY: ${{ secrets.QINIU_SECRET_KEY }}
+          QINIU_BUCKET: ${{ vars.QINIU_BUCKET }}
+          QINIU_CDN_DOMAIN: ${{ vars.QINIU_CDN_DOMAIN || vars.VITE_CDN_BASE }}
+          QINIU_KEY_PREFIX: ${{ vars.QINIU_KEY_PREFIX }}
+        run: |
+          QSHELL_VERSION="v2.15.0"
+          curl -fsSL "https://github.com/qiniu/qshell/releases/download/${QSHELL_VERSION}/qshell-${QSHELL_VERSION}-linux-amd64.tar.gz" -o /tmp/qshell.tar.gz
+          tar -xzf /tmp/qshell.tar.gz -C /tmp
+          sudo mv /tmp/qshell /usr/local/bin/qshell
+          sudo chmod +x /usr/local/bin/qshell
+          bash scripts/upload-qiniu.sh
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build app & nginx Docker images
+        run: |
+          docker buildx build \
+            --platform "${TARGET_PLATFORM}" \
+            --target runtime \
+            --build-arg "VITE_CDN_BASE=${VITE_CDN_BASE}" \
+            --load \
+            -t mylubaobao-app:latest .
+
+          docker buildx build \
+            --platform "${TARGET_PLATFORM}" \
+            --target nginx \
+            --build-arg "VITE_CDN_BASE=${VITE_CDN_BASE}" \
+            --load \
+            -t mylubaobao-nginx:latest .
+
+      - name: Save Docker images as compressed tar
+        run: |
+          docker save mylubaobao-app:latest mylubaobao-nginx:latest | gzip -6 > mylubaobao-images.tar.gz
+          ls -lh mylubaobao-images.tar.gz
+
+      - name: Deploy to HK VPS via SSH (tar -> docker load -> compose up)
+        if: ${{ !inputs.skip_deploy && secrets.HK_VPS_HOST != '' && secrets.HK_VPS_USER != '' && secrets.HK_VPS_SSH_KEY != '' }}
+        env:
+          VPS_HOST: ${{ secrets.HK_VPS_HOST }}
+          VPS_PORT: ${{ secrets.HK_VPS_PORT || '22' }}
+          VPS_USER: ${{ secrets.HK_VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.HK_VPS_SSH_KEY }}
+          VPS_DIR: ${{ vars.HK_VPS_DEPLOY_DIR || '/opt/mylubaobao' }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+
+          SSH_OPTS="-i ~/.ssh/id_deploy -p ${VPS_PORT} -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30"
+
+          ssh ${SSH_OPTS} "${VPS_USER}@${VPS_HOST}" "mkdir -p '${VPS_DIR}/data'"
+
+          scp -i ~/.ssh/id_deploy -P "${VPS_PORT}" -o StrictHostKeyChecking=accept-new \
+            mylubaobao-images.tar.gz docker-compose.yml .env.example \
+            "${VPS_USER}@${VPS_HOST}:${VPS_DIR}/"
+
+          ssh ${SSH_OPTS} "${VPS_USER}@${VPS_HOST}" bash -s -- "${VPS_DIR}" <<'EOF'
+          set -euo pipefail
+          DEPLOY_DIR="$1"
+          cd "$DEPLOY_DIR"
+
+          if [ ! -f .env ]; then
+            cp .env.example .env
+            echo "Initialized .env from .env.example (please review settings)."
+          fi
+
+          echo "Loading Docker images from tar.gz..."
+          gunzip -c mylubaobao-images.tar.gz | docker load
+          rm -f mylubaobao-images.tar.gz
+
+          echo "Starting containers via docker compose..."
+          docker compose up -d --no-build --remove-orphans
+          docker image prune -f
+
+          HTTP_PORT="$(grep -E '^HTTP_PORT=' .env | tail -n1 | cut -d= -f2- || true)"
+          HTTP_PORT="${HTTP_PORT:-80}"
+
+          echo "Waiting for health check on http://127.0.0.1:${HTTP_PORT}/api/healthz ..."
+          for i in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:${HTTP_PORT}/api/healthz" >/dev/null 2>&1; then
+              echo "Deploy succeeded: service is healthy."
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "Health check failed; showing recent container logs:" >&2
+          docker compose logs --tail=80 >&2
+          exit 1
+          EOF

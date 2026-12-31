@@ -7,7 +7,8 @@ import './mascot.css';
  * 整块 aria-hidden，不抢焦点；prefers-reduced-motion 下只留平静静帧。
  */
 
-const asset = (name: string) => `/avatars/bot/${name}.webp`;
+const cdnBase = (import.meta.env.VITE_CDN_BASE ?? '').replace(/\/+$/, '');
+const asset = (name: string) => `${cdnBase}/avatars/bot/${name}.webp`;
 
 const EYE_Y = 344.8 / 512;
 const MAX_GX = 7.6;

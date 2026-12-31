@@ -25,8 +25,10 @@ export function speakerAvatarAsset(name: string | undefined, kind: SpeakerKind =
   return `student-${speakerAvatarIndex(clean)}`;
 }
 
+const cdnBase = (import.meta.env.VITE_CDN_BASE ?? '').replace(/\/+$/, '');
+
 export function speakerAvatarSrc(name: string | undefined, kind: SpeakerKind = 'student', size: 128 | 256 = 128): string {
-  return `/avatars/${speakerAvatarAsset(name, kind)}-${size}.webp`;
+  return `${cdnBase}/avatars/${speakerAvatarAsset(name, kind)}-${size}.webp`;
 }
 
 /**
@@ -46,8 +48,8 @@ export function SpeakerAvatar({ name, kind = 'student', asset: fixedAsset, class
   return (
     <img
       className={`speaker-avatar${isBot ? ' speaker-avatar-bot' : ''}${className ? ` ${className}` : ''}`}
-      src={`/avatars/${asset}-128.webp`}
-      srcSet={`/avatars/${asset}-128.webp 1x, /avatars/${asset}-256.webp 2x`}
+      src={`${cdnBase}/avatars/${asset}-128.webp`}
+      srcSet={`${cdnBase}/avatars/${asset}-128.webp 1x, ${cdnBase}/avatars/${asset}-256.webp 2x`}
       width={128}
       height={128}
       alt={alt ?? ''}
