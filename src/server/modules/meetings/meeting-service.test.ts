@@ -486,6 +486,109 @@ test('控台画面预设与课件页码：切换生效、退场复位，换课�
   assert.deepEqual(exited.coursePage, { page: 1, revision: 0 });
 });
 
+test('课件共享播放：播放/暂停/定位按快照广播，课间冻结续播，切课件与结束复位', (t) => {
+  const courseId = randomUUID();
+  const otherId = randomUUID();
+  const { store, advance } = open(t, id => id === courseId || id === otherId);
+  let state = store.getCurrent();
+  assert.deepEqual(state.coursePlayback,
+    { assetId: null, playing: false, positionMs: 0, updatedAt: 0, resumeOnContinue: false, revision: 0 });
+  state = apply(store, state, { action: 'start' });
+  const layout = structuredClone(state.layouts.display);
+  layout.courseQueue = [courseId, otherId];
+  layout.activeCourseId = courseId;
+  state = apply(store, state, { action: 'replace-layout', surface: 'display', layout });
+  assert.equal(state.coursePlayback.assetId, courseId);
+  assert.equal(state.coursePlayback.playing, false);
+  assert.equal(state.coursePlayback.revision, 1);
+
+  // 非当前课件拒绝写入。
+  assert.throws(() => apply(store, state, { action: 'course-playback', assetId: otherId, playing: true, positionMs: 0 }),
+    { code: 'COURSE_CHANGED' });
+
+  advance(500);
+  const playing = apply(store, state, { action: 'course-playback', assetId: courseId, playing: true, positionMs: 1200 });
+  assert.deepEqual(playing.coursePlayback,
+    { assetId: courseId, playing: true, positionMs: 1200, updatedAt: 1500, resumeOnContinue: false, revision: 2 });
+
+  // 课间（pause）冻结位置并记住原播放状态，继续上课自动续播。
+  advance(2_000);
+  const paused = apply(store, playing, { action: 'pause' });
+  assert.deepEqual(paused.coursePlayback,
+    { assetId: courseId, playing: false, positionMs: 3200, updatedAt: 3500, resumeOnContinue: true, revision: 3 });
+
+  // 课间冻结期间拒绝播放指令（防止把 playing 写回 true，继续上课时自动播放），过期暂停指令不改写冻结状态。
+  assert.throws(() => apply(store, paused, { action: 'course-playback', assetId: courseId, playing: true, positionMs: 3200 }),
+    { code: 'INVALID_TRANSITION' });
+  const stalePause = apply(store, paused, { action: 'course-playback', assetId: courseId, playing: false, positionMs: 999 });
+  assert.deepEqual(stalePause.coursePlayback, paused.coursePlayback);
+  advance(5_000);
+  const resumed = apply(store, store.getCurrent(), { action: 'resume' });
+  assert.deepEqual(resumed.coursePlayback,
+    { assetId: courseId, playing: true, positionMs: 3200, updatedAt: 8500, resumeOnContinue: false, revision: 4 });
+
+  // 已暂停时下课：不再自动续播。
+  const stopped = apply(store, resumed, { action: 'course-playback', assetId: courseId, playing: false, positionMs: 4000 });
+  assert.equal(stopped.coursePlayback.resumeOnContinue, false);
+  const rested = apply(store, stopped, { action: 'pause' });
+  assert.equal(rested.coursePlayback.playing, false);
+  assert.equal(rested.coursePlayback.resumeOnContinue, false);
+  assert.equal(rested.coursePlayback.positionMs, 4000);
+  const back = apply(store, rested, { action: 'resume' });
+  assert.equal(back.coursePlayback.playing, false);
+
+  // 切换当前课件：播放状态对齐到新课件并归零。
+  const nextLayout = structuredClone(back.layouts.display);
+  nextLayout.activeCourseId = otherId;
+  const switched = apply(store, back, { action: 'replace-layout', surface: 'display', layout: nextLayout });
+  assert.equal(switched.coursePlayback.assetId, otherId);
+  assert.equal(switched.coursePlayback.playing, false);
+  assert.equal(switched.coursePlayback.positionMs, 0);
+  assert.equal(switched.coursePlayback.revision, back.coursePlayback.revision + 1);
+
+  // 播放中结束：冻结在当前位置，不再续播，结束态拒绝播控命令。
+  advance(100);
+  const playing2 = apply(store, switched, { action: 'course-playback', assetId: otherId, playing: true, positionMs: 500 });
+  advance(1_500);
+  const ended = apply(store, playing2, { action: 'end' });
+  assert.equal(ended.coursePlayback.playing, false);
+  assert.equal(ended.coursePlayback.positionMs, 2000);
+  assert.equal(ended.coursePlayback.resumeOnContinue, false);
+  assert.throws(() => apply(store, ended, { action: 'course-playback', assetId: otherId, playing: true, positionMs: 0 }),
+    { code: 'INVALID_TRANSITION' });
+});
+
+test('旧快照没有课件播放状态时回填空状态；课间残留的 playing=true 读取时归位为暂停', (t) => {
+  const { db, store } = open(t);
+  const draft = store.getCurrent();
+  const legacy = { ...draft } as Record<string, unknown>;
+  delete legacy.coursePlayback;
+  delete legacy.serverTime;
+  db.prepare('UPDATE meetings SET state = ? WHERE id = ?').run(JSON.stringify(legacy), draft.id);
+  assert.deepEqual(store.getCurrent().coursePlayback,
+    { assetId: null, playing: false, positionMs: 0, updatedAt: 0, resumeOnContinue: false, revision: 0 });
+
+  const courseId = randomUUID();
+  const withCourse = open(t, id => id === courseId);
+  let state = withCourse.store.getCurrent();
+  state = apply(withCourse.store, state, { action: 'start' });
+  const layout = structuredClone(state.layouts.display);
+  layout.courseQueue = [courseId];
+  layout.activeCourseId = courseId;
+  state = apply(withCourse.store, state, { action: 'replace-layout', surface: 'display', layout });
+  // 模拟旧版本在课间误写入的 playing=true。
+  const polluted = JSON.parse(JSON.stringify(state)) as Record<string, unknown>;
+  polluted.phase = 'paused';
+  polluted.coursePlayback = { assetId: courseId, playing: true, positionMs: 1200, updatedAt: 1500, resumeOnContinue: false, revision: 3 };
+  delete polluted.serverTime;
+  withCourse.db.prepare('UPDATE meetings SET state = ? WHERE id = ?').run(JSON.stringify(polluted), state.id);
+  const read = withCourse.store.getCurrent();
+  assert.deepEqual(read.coursePlayback,
+    { assetId: courseId, playing: false, positionMs: 1200, updatedAt: 1500, resumeOnContinue: false, revision: 3 });
+  const resumed = apply(withCourse.store, read, { action: 'resume' });
+  assert.equal(resumed.coursePlayback.playing, false, '继续上课不自动播放被误写入的播放态');
+});
+
 test('作业画面档的上一堂课：取当前课程之前最近一场已归档会议', (t) => {
   const { store, advance } = open(t);
   assert.equal(store.readPreviousArchive(), undefined);

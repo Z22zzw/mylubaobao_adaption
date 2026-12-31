@@ -7,6 +7,7 @@ export const participantCss = Buffer.concat([
 ]);
 export const participantJs = readFileSync(new URL('../../../features/participant/participant.js', import.meta.url));
 export const participantClassworkJs = readFileSync(new URL('../../../features/participant/participant-classwork.js', import.meta.url));
+export const participantQuestionnaireJs = readFileSync(new URL('../../../features/participant/participant-questionnaire.js', import.meta.url));
 export const participantCaptionsJs = readFileSync(new URL('../../../features/participant/participant-captions.js', import.meta.url));
 export const participantLearnerJs = readFileSync(new URL('../../../features/participant/participant-learner.js', import.meta.url));
 export const participantCourseJs = readFileSync(new URL('../../../features/participant/participant-course.js', import.meta.url));

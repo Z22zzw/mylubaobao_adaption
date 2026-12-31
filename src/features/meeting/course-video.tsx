@@ -1,18 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MeetingPhase } from '../../contracts/meeting.ts';
 import { assetContentUrl, interactionApi, meetingErrorText, MeetingRequestError } from './meeting-api.ts';
+import { CourseMediaControls, useCourseMedia, type CourseMediaSync } from './course-media-player.tsx';
 
 export type VideoFollowScope = { meetingId: string; entryVersion: string; grantId: string };
 
-export function CourseVideo({ id, name, interactive, follow, phase, onError }: {
+export function CourseVideo({ id, name, interactive, follow, phase, onError, playback, clockOffset, onCommand }: {
   id: string; name: string; interactive: boolean; follow?: VideoFollowScope; phase?: MeetingPhase; onError: () => void;
-}) {
+} & CourseMediaSync) {
   const element = useRef<HTMLVideoElement>(null);
   const pausedByBreak = useRef(false);
   const [syncError, setSyncError] = useState('');
   const meetingId = follow?.meetingId;
   const entryVersion = follow?.entryVersion;
   const grantId = follow?.grantId;
+  const media = useCourseMedia(element, id, phase, { playback, clockOffset, onCommand });
+  const controllable = !!onCommand;
 
   // 课间休息/结束：暂停在当前位置，不卸载、不回到开头；继续上课恢复课间前正在播放的视频。
   useEffect(() => {
@@ -99,8 +102,14 @@ export function CourseVideo({ id, name, interactive, follow, phase, onError }: {
   }, [id, meetingId, entryVersion, grantId]);
 
   return <>
-    <video ref={element} className="course-media" src={assetContentUrl(id)} controls={interactive} aria-label={name}
-      playsInline preload="metadata" onError={onError} />
+    <div className={'course-player course-player--video' + (media.media.paused ? '' : ' is-playing') + (media.locked ? ' is-locked' : '')}>
+      <video ref={element} className="course-media" src={assetContentUrl(id)}
+        controls={interactive && !controllable} aria-label={name} playsInline preload="metadata" onError={onError}
+        onClick={controllable ? media.toggle : undefined} />
+      {controllable && <CourseMediaControls api={media} variant="video" />}
+      {media.locked && <span className="course-media-hint" role="status">课间休息中，暂不能播放课件</span>}
+      {media.media.blocked && <span className="course-media-hint" role="status">点击画面或播放键开始播放</span>}
+    </div>
     {syncError && <p className="course-video-sync-error" role="status">{syncError}</p>}
   </>;
 }

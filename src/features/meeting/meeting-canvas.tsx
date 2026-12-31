@@ -6,7 +6,7 @@ import type { Asset } from '../../contracts/assets.ts';
 import type { CaptionState } from '../../contracts/captions.ts';
 import type { DanmakuPlayback, InteractionMetrics } from '../../contracts/interaction.ts';
 import { isConclusionText, minutesSectionLabels, type MinutesPoint, type MinutesSectionId, type MinutesSummary, type MinutesView } from '../../contracts/meeting-minutes.ts';
-import { formatCountdown, type DisplayOverrides, type DynamicContent, type MeetingPhase, type StageScene } from '../../contracts/meeting.ts';
+import { formatCountdown, type CoursePlaybackState, type DisplayOverrides, type DynamicContent, type MeetingPhase, type StageScene } from '../../contracts/meeting.ts';
 import { Icon } from '../../components/ui/icon.tsx';
 import type { IconName } from '../../components/ui/icon.tsx';
 import { CanvasDanmaku } from './canvas-danmaku.tsx';
@@ -14,6 +14,7 @@ import { InteractionWall } from './interaction-wall.tsx';
 import { PresenceBoard } from './presence-board.tsx';
 import { CoursePreview } from './course-panel.tsx';
 import type { VideoFollowScope } from './course-video.tsx';
+import type { CourseMediaCommand } from './course-media-player.tsx';
 import type { PagePreview } from './course-pdf.tsx';
 import { assetContentUrl } from './meeting-api.ts';
 import { newRect, proportionalRect, snapMoveRect, snapResizeRect, type ResizeHandle, type SnapGuide } from './resize-rect.ts';
@@ -423,7 +424,7 @@ function InfoBoard({ meetingId, title, phase, remainingMs, overtimeMs, questions
   );
 }
 
-function ModuleContent({ node, course, activeCourseId, meetingId, text, remainingMs, overtimeMs, interactive, qrUrl, interactionMetrics, danmakuPlayback, captions, captionFallback, videoFollow, pagePreview, minutesView, phase, composite, compositeTitle, compositeQuestionsText, compositeEnabled, dividerColor, wallMode }: {
+function ModuleContent({ node, course, activeCourseId, meetingId, text, remainingMs, overtimeMs, interactive, qrUrl, interactionMetrics, danmakuPlayback, captions, captionFallback, videoFollow, pagePreview, minutesView, phase, composite, compositeTitle, compositeQuestionsText, compositeEnabled, dividerColor, wallMode, coursePlayback, clockOffset, onCoursePlayback }: {
   node: LayoutNode;
   course?: Asset;
   activeCourseId: string | null;
@@ -447,6 +448,9 @@ function ModuleContent({ node, course, activeCourseId, meetingId, text, remainin
   compositeEnabled?: Record<'title' | 'clock' | 'questions' | 'minutes', boolean>;
   dividerColor?: string;
   wallMode?: 'page' | 'window';
+  coursePlayback?: CoursePlaybackState;
+  clockOffset?: number;
+  onCoursePlayback?: CourseMediaCommand;
 }) {
   const options = node.options;
   if (node.id === 'qr' && qrUrl && text === undefined) {
@@ -456,6 +460,7 @@ function ModuleContent({ node, course, activeCourseId, meetingId, text, remainin
     case 'course':
       return <CoursePreview key={activeCourseId ?? 'empty'} asset={course} id={activeCourseId} interactive={interactive}
         videoFollow={videoFollow} pagePreview={pagePreview} phase={phase}
+        playback={coursePlayback} clockOffset={clockOffset} onPlayback={onCoursePlayback}
         aspect={node.rect.width > 0 && node.rect.height > 0 ? node.rect.width / node.rect.height : undefined} />;
     case 'title':
       return <div className="canvas-module-text canvas-title-bar">
@@ -555,7 +560,7 @@ function SummarySplitOverlay({ meetingId, narrative, minutesView }: {
   );
 }
 
-function MeetingCanvasView({ label, meetingId, layout, assets, overrides, dynamicContent, remainingMs, overtimeMs, breakRemainingMs = 0, qrUrl, interactionMetrics, danmakuPlayback, captions, selected, onSelect, onRect, onEditText, onOverrideText, videoFollow, pagePreview, phase, scene = 'layout' }: {
+function MeetingCanvasView({ label, meetingId, layout, assets, overrides, dynamicContent, remainingMs, overtimeMs, breakRemainingMs = 0, qrUrl, interactionMetrics, danmakuPlayback, captions, selected, onSelect, onRect, onEditText, onOverrideText, videoFollow, pagePreview, phase, scene = 'layout', coursePlayback, clockOffset = 0, onCoursePlayback }: {
   label: string;
   meetingId?: string;
   layout: CanvasLayout;
@@ -581,6 +586,10 @@ function MeetingCanvasView({ label, meetingId, layout, assets, overrides, dynami
   phase?: MeetingPhase;
   /** 讲台画面预设：完整画布 / 课件占满 / 互动占满 / 纪要总结占满（控台切换，不改模块配置）。 */
   scene?: StageScene;
+  /** 当前课件（音频/视频）的共享播放状态与上报入口；讲台与控台都按它同步播放。 */
+  coursePlayback?: CoursePlaybackState;
+  clockOffset?: number;
+  onCoursePlayback?: CourseMediaCommand;
 }) {
   const outer = useRef<HTMLDivElement>(null);
   const active = useRef<Gesture | null>(null);
@@ -995,7 +1004,8 @@ function MeetingCanvasView({ label, meetingId, layout, assets, overrides, dynami
                   composite={compositeActive && node.id === 'minutes'} compositeTitle={compositeTitle}
                   compositeQuestionsText={compositeQuestionsText} compositeEnabled={compositeEnabled}
                   dividerColor={dividers.color}
-                  wallMode={focusTarget ? 'page' : 'window'} />
+                  wallMode={focusTarget ? 'page' : 'window'}
+                  coursePlayback={coursePlayback} clockOffset={clockOffset} onCoursePlayback={onCoursePlayback} />
                 {editing?.id === node.id && (
                   <textarea ref={editRef} className="canvas-node-editor" value={editing.value}
                     onChange={(event) => setEditing({ ...editing, value: event.currentTarget.value })}

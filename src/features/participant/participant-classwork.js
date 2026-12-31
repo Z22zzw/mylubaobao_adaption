@@ -7,7 +7,7 @@ function status(element, message) {
   element.hidden = !message;
 }
 
-export function setupClasswork({ saved, remember, request, messageId, closeEntry, onPaused, refresh, openPanel, RequestError, uuidPattern }) {
+export function setupClasswork({ saved, remember, request, messageId, closeEntry, onPaused, refresh, openPanel, RequestError, uuidPattern, onTabBadge }) {
   const element = id => document.getElementById('classwork' + (id ? '-' + id : ''));
   const panel = element();
   const boundContent = element('bound');
@@ -126,7 +126,8 @@ export function setupClasswork({ saved, remember, request, messageId, closeEntry
     }
     if (openHint) openHint.textContent = pendingTotal ? `${pendingTotal} 条待提交` : '查看要求并提交本次作业';
     if (mineValue) mineValue.textContent = pendingTotal ? `${pendingTotal} 条待提交` : '去提交';
-    if (tabBadge) {
+    if (typeof onTabBadge === 'function') onTabBadge(pendingTotal);
+    else if (tabBadge) {
       tabBadge.textContent = String(pendingTotal);
       tabBadge.hidden = pendingTotal === 0;
     }

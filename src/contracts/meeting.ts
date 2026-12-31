@@ -43,6 +43,19 @@ export interface CoursePageState {
   page: number;
   revision: number;
 }
+/** 当前课件（音频/视频）的共享播放状态：讲台与控台都按它播放/暂停/定位。 */
+export interface CoursePlaybackState {
+  /** 状态所属课件；与当前课件不一致时视为过期。 */
+  assetId: string | null;
+  playing: boolean;
+  /** 最近一次状态变更时的播放位置（毫秒）；playing 时真实位置在此基础上按时钟推进。 */
+  positionMs: number;
+  /** 最近一次状态变更的服务端时间戳（毫秒）。 */
+  updatedAt: number;
+  /** 课间暂停前正在播放，继续上课时自动续播。 */
+  resumeOnContinue: boolean;
+  revision: number;
+}
 export type DisplayOverrides = Partial<Record<DynamicTextId, { text: string; sourceVersion: number | null }>>;
 export type DynamicContent = Partial<Record<DynamicTextId, { text: string; revision: number; minutesView?: MinutesView }>>;
 
@@ -68,6 +81,7 @@ export interface MeetingSnapshot extends MeetingSummary {
   dynamicContent: DynamicContent;
   stageScene: StageScene;
   coursePage: CoursePageState;
+  coursePlayback: CoursePlaybackState;
   countdown: CountdownState;
   serverTime: number;
 }
@@ -81,7 +95,8 @@ export type MeetingAction =
   | { action: 'set-display-override'; surface: Surface; module: DynamicTextId; text: string | null }
   | { action: 'countdown'; operation: CountdownOperation; durationMs?: number; breakDurationMs?: number }
   | { action: 'set-stage-scene'; scene: StageScene }
-  | { action: 'course-page'; page: number };
+  | { action: 'course-page'; page: number }
+  | { action: 'course-playback'; assetId: string; playing: boolean; positionMs: number };
 
 export type MeetingCommand = MeetingAction & { requestId: string; expectedRevision: number };
 

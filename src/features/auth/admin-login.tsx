@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { Icon } from '../../components/ui/icon.tsx';
+import { EntryShell } from './entry-shell.tsx';
 import './admin-login.css';
 
 export type AdminSession = {
@@ -94,56 +95,63 @@ export function AdminLogin({ session, onBack, backLabel = '返回身份选择', 
   }
 
   return (
-    <main className="admin-login" aria-label={setup ? '设置管理员密码' : '登录'}>
-      <form className="admin-login-card" noValidate onSubmit={e => void submit(e)}>
+    <EntryShell label={setup ? '设置管理员密码' : speaker ? '主讲人登录' : '管理人员登录'}>
+      <form className="entry-view panel-form" noValidate onSubmit={e => void submit(e)}>
         {onBack && (
           <button type="button" className="admin-login-back" onClick={onBack}>{backLabel}</button>
         )}
-        <div className="admin-login-mark"><Icon name="spark" /></div>
-        <div className="admin-login-title">
-          <h1>{setup ? '设置管理员密码' : speaker ? '主讲人登录' : '管理人员登录'}</h1>
-          <p className="muted">{speaker ? '使用主讲人账号进入讲台' : 'mylubaobao'}</p>
-        </div>
-        <div className="admin-login-fields">
+        <h1>{setup ? '设置管理员密码' : speaker ? '主讲人登录' : '管理人员登录'}</h1>
+        <p className="entry-sub">
+          {setup ? '首次使用请先设置管理员密码，设置后统一使用账号登录。'
+            : speaker ? '使用主讲人账号进入讲台。' : '管理员进入控台；教务人员只进入档案库。'}
+        </p>
+        <div className="auth-body">
           {accountsEnabled && (
-            <label className="admin-login-field" htmlFor="admin-username">
-              <span>账号</span>
-              <input ref={usernameRef} id="admin-username" className="field" type="text" value={username}
+            <label className="field-wrap" htmlFor="admin-username">
+              <span className="field-label">账号</span>
+              <input ref={usernameRef} id="admin-username" className="field-input" type="text" value={username}
                 onChange={e => setUsername(e.target.value)} placeholder="admin 或人员账号"
                 autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
                 aria-invalid={errorField === 'username' || undefined}
                 aria-describedby={error ? errorId : undefined} />
             </label>
           )}
-          <label className="admin-login-field" htmlFor="admin-password">
-            <span>{setup ? '新密码' : '密码'}{setup && <em>至少 8 位</em>}</span>
-            <div className="admin-login-pwd">
-              <input ref={passwordRef} id="admin-password" className="field" type={visible ? 'text' : 'password'}
+          <label className="field-wrap" htmlFor="admin-password">
+            <span className="field-label">{setup ? '新密码' : '密码'}{setup && <em>至少 8 位</em>}</span>
+            <span className="input-wrap">
+              <input ref={passwordRef} id="admin-password" className="field-input" type={visible ? 'text' : 'password'}
                 value={password} onChange={e => setPassword(e.target.value)} placeholder={setup ? '至少 8 位' : '输入密码'}
                 autoComplete={setup ? 'new-password' : 'current-password'} required autoFocus
                 aria-invalid={errorField === 'password' || undefined}
                 aria-describedby={error ? errorId : undefined} />
               <button className="icon-btn" type="button" aria-label={visible ? '隐藏密码' : '显示密码'}
                 aria-pressed={visible} onClick={() => setVisible(!visible)}><Icon name={visible ? 'eye-off' : 'eye'} /></button>
-            </div>
+            </span>
           </label>
           {setup && (
-            <label className="admin-login-field" htmlFor="admin-confirm">
-              <span>确认新密码</span>
-              <input ref={confirmRef} id="admin-confirm" className="field" type={visible ? 'text' : 'password'}
-                value={confirm} onChange={e => setConfirm(e.target.value)}
+            <label className="field-wrap" htmlFor="admin-confirm">
+              <span className="field-label">确认新密码</span>
+              <input ref={confirmRef} id="admin-confirm" className="field-input" type={visible ? 'text' : 'password'}
+                value={confirm} onChange={e => setConfirm(e.target.value)} placeholder="再次输入新密码"
                 autoComplete="new-password" required
                 aria-invalid={errorField === 'confirm' || undefined}
                 aria-describedby={error ? errorId : undefined} />
             </label>
           )}
+          {error && <p className="admin-login-error" id={errorId} role="alert"><Icon name="alert" /><span>{error}</span></p>}
         </div>
-        {error && <p className="admin-login-error" id={errorId} role="alert">{error}</p>}
-        <button className={`btn primary admin-login-submit${done ? ' is-done' : ''}`} type="submit" disabled={busy} aria-busy={busy}>
-          {busy && !done && <span className="admin-login-spinner" aria-hidden="true" />}
-          {done ? '已进入' : busy ? '请稍候…' : setup ? '设置并进入' : speaker ? '进入讲台' : '登录'}
-        </button>
+        <div className="auth-actions">
+          <button className={`btn primary admin-login-submit${done ? ' is-done' : ''}`} type="submit" disabled={busy} aria-busy={busy}>
+            {busy && !done && <span className="admin-login-spinner" aria-hidden="true" />}
+            {done ? '已进入' : busy ? '请稍候…' : setup ? '设置并进入' : speaker ? '进入讲台' : '进入'}
+          </button>
+        </div>
+        <p className="auth-foot">
+          {setup ? '密码需为 8–128 位且不能全为空白。'
+            : speaker ? '主讲人账号与配对码二选一，进入后只看到讲台画面。'
+              : '支持 admin 与人员账号；登录后可在账号菜单切换身份。'}
+        </p>
       </form>
-    </main>
+    </EntryShell>
   );
 }

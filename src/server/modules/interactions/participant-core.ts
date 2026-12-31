@@ -10,7 +10,7 @@ import { createRealtimeHub } from '../realtime/realtime-hub.ts';
 import {
   participantAdminJs, participantAvatar, participantCaptionsJs, participantClassworkJs, participantCourseJs, participantCss,
   participantFont, participantFontsCss, participantHtml, participantJs, participantLearnerJs,
-  participantStudyCourseJs,
+  participantQuestionnaireJs, participantStudyCourseJs,
 } from './participant-page.ts';
 
 export type Participant = {
@@ -213,6 +213,7 @@ export function registerParticipantPage(app: FastifyInstance, scope: 'lan' | 'pu
   app.get('/participant.css', (_request, reply) => reply.type('text/css; charset=utf-8').send(participantCss));
   app.get('/participant.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantJs));
   app.get('/participant-classwork.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantClassworkJs));
+  app.get('/participant-questionnaire.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantQuestionnaireJs));
   app.get('/participant-captions.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantCaptionsJs));
   app.get('/participant-learner.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantLearnerJs));
   app.get('/participant-course.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantCourseJs));

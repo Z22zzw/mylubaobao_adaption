@@ -55,7 +55,8 @@ export function stageAllowedRoute(method: string, pathname: string): boolean {
   }
   if (method === 'PATCH') {
     return /^\/api\/meetings\/[^/]+\/interaction\/video-playback$/.test(pathname)
-      || /^\/api\/meetings\/[^/]+\/course-page$/.test(pathname);
+      || /^\/api\/meetings\/[^/]+\/course-page$/.test(pathname)
+      || /^\/api\/meetings\/[^/]+\/course-playback$/.test(pathname);
   }
   if (method === 'POST') {
     return /^\/api\/meetings\/[^/]+\/recording\/(?:start|takeover|heartbeat|stop)$/.test(pathname)

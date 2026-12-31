@@ -238,6 +238,9 @@ export const meetingApi = {
   },
   setCoursePage: (id: string, page: number) =>
     request<MeetingSnapshot>('/meetings/' + encodeURIComponent(id) + '/course-page', json({ page }, 'PATCH')),
+  /** 讲台端音视频播控上报：只带当前播放状态，服务端按共享状态广播给控台。 */
+  setCoursePlayback: (id: string, playback: { assetId: string; playing: boolean; positionMs: number }) =>
+    request<MeetingSnapshot>('/meetings/' + encodeURIComponent(id) + '/course-playback', json(playback, 'PATCH')),
   async pagePreview(id: string, kind: PagedCourseKind, page: number, signal: AbortSignal, aspect?: number) {
     const query = '?page=' + page + (aspect === undefined ? '' : '&aspect=' + aspect.toFixed(3));
     const response = await responseFor('/assets/' + encodeURIComponent(id) + '/' + kind + '-preview' + query, {

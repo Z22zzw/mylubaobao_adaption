@@ -1,32 +1,73 @@
-/* 侧栏底部身份入口与账号菜单 */
+/* 侧栏底部身份入口（展开：头像 + 名字 / 角色两行；<1440 收起只留头像）与账号菜单 */
 .sidebar > .identity-entry {
-  width: 56px;
+  width: 100%;
+  height: auto;
+  min-height: 52px;
+  padding: 6px;
+  gap: 9px;
   cursor: pointer;
 }
+
+.identity-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.identity-copy b {
+  overflow: hidden;
+  color: var(--t1);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.identity-copy span {
+  color: var(--t3);
+  font-size: 10.5px;
+}
+
+/* 左栏收纳成图标栏（data-compact）时与上方导航一致：只留居中头像，文字收回 */
+.sidebar[data-compact='true'] > .identity-entry {
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  gap: 0;
+}
+
+.sidebar[data-compact='true'] .identity-copy { display: none; }
 
 .identity-avatar {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  overflow: hidden;
   border-radius: var(--r-full);
-  background: var(--surface-3);
-  color: var(--t1);
-  font-size: 13px;
-  line-height: 1;
-  font-weight: 600;
+  background: var(--blue-soft);
+  box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.1);
 }
 
-.identity-entry[aria-expanded='true'] .identity-avatar {
-  background: var(--blue-soft);
-  color: var(--blue-text);
+.identity-avatar .speaker-avatar,
+.identity-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  object-fit: contain;
+  background: transparent;
 }
 
 .identity-avatar--lg {
   flex: none;
   width: 36px;
   height: 36px;
-  font-size: 15px;
 }
 
 .identity-menu {
@@ -58,6 +99,13 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+.identity-menu-hint {
+  margin: 0;
+  color: var(--t3);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
 }
 
 .identity-password-form {

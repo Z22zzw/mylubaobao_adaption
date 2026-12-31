@@ -18,7 +18,7 @@
 
 export type ModelChannelId = 'tokenPlan' | 'metered';
 
-export type ModelScene = 'bot.reply' | 'bot.summary' | 'bot.post' | 'assessment' | 'minutes';
+export type ModelScene = 'bot.reply' | 'bot.summary' | 'bot.post' | 'assessment' | 'minutes' | 'questionnaire.draft';
 
 export interface ModelChannelPolicy {
   label: string;
@@ -87,6 +87,8 @@ export const sceneRoutes: Record<ModelScene, SceneRoute> = {
   'bot.post': { primary: 'metered', fallback: 'tokenPlan' },
   assessment: { primary: 'metered', fallback: 'tokenPlan' },
   minutes: { primary: 'tokenPlan', fallback: null },
+  // 问卷代写按用户要求明确只走千问 Token Plan（不回落按量通道）。
+  'questionnaire.draft': { primary: 'tokenPlan', fallback: null },
 };
 
 /** 高频问题语义评估节奏：每批 20 条（受模型单次输出上限约束）、每 5 秒一批；100 条约 5 批、25 秒内评完（原 10 秒一批需 50 秒）。 */

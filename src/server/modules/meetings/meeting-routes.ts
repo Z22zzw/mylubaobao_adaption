@@ -20,6 +20,16 @@ type MeetingRouteEffects = {
 const baseCommandKeys = ['requestId', 'expectedRevision', 'action'];
 const metadataLength = 120;
 const commandBodyLimit = 256 * 1024;
+/** 单个课件播放位置的合理上限（24 小时），拦住异常超大数值。 */
+const playbackLimitMs = 24 * 3600_000;
+
+function validPlayback(body: Record<string, unknown>): body is Record<string, unknown> & {
+  assetId: string; playing: boolean; positionMs: number;
+} {
+  return id(body.assetId) && typeof body.playing === 'boolean' &&
+    typeof body.positionMs === 'number' && Number.isFinite(body.positionMs) &&
+    body.positionMs >= 0 && body.positionMs <= playbackLimitMs;
+}
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -77,6 +87,10 @@ function isMeetingCommand(body: unknown): body is MeetingCommand {
     case 'course-page':
       return allows('page') && typeof body.page === 'number' && Number.isSafeInteger(body.page) &&
         body.page >= 1 && body.page <= 100_000;
+    case 'course-playback':
+      return allows('assetId', 'playing', 'positionMs') && id(body.assetId) && typeof body.playing === 'boolean' &&
+        typeof body.positionMs === 'number' && Number.isFinite(body.positionMs) &&
+        body.positionMs >= 0 && body.positionMs <= playbackLimitMs;
     default:
       return false;
   }
@@ -160,6 +174,21 @@ export function registerMeetingRoutes(app: FastifyInstance, store: Store, archiv
     if (current.id !== request.params.id) throw new MeetingStoreError(409, 'REVISION_CONFLICT', '会议状态已更新，请刷新后重试。');
     return store.applyCommand(request.params.id, {
       action: 'course-page', page: body.page, requestId: randomUUID(), expectedRevision: current.revision,
+    });
+  }));
+  // 讲台端音视频播控上报：只接受 { assetId, playing, positionMs }，以当前 revision 复用 course-playback 命令，
+  // 讲台因此不必持有整份会议命令权限。控台走 POST /commands 队列。
+  app.patch<MeetingParams>('/api/meetings/:id/course-playback', (request, reply) => respond(reply, () => {
+    if (!id(request.params.id)) invalid('会议 ID 格式无效。');
+    const body = request.body;
+    if (!record(body) || !hasOnly(body, ['assetId', 'playing', 'positionMs']) || !validPlayback(body)) {
+      invalid('课件播放状态无效。');
+    }
+    const current = store.getCurrent();
+    if (current.id !== request.params.id) throw new MeetingStoreError(409, 'REVISION_CONFLICT', '会议状态已更新，请刷新后重试。');
+    return store.applyCommand(request.params.id, {
+      action: 'course-playback', assetId: body.assetId, playing: body.playing,
+      positionMs: body.positionMs, requestId: randomUUID(), expectedRevision: current.revision,
     });
   }));
   app.post<MeetingParams>('/api/meetings/:id/commands', { bodyLimit: commandBodyLimit }, (request, reply) => respond(reply, async () => {

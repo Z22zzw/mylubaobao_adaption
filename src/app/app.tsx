@@ -1,6 +1,9 @@
-import { lazy, Suspense, useEffect, useLayoutEffect } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { Sidebar } from '../components/layout/sidebar.tsx';
+import { ResizablePane } from '../components/layout/resizable-pane.tsx';
 import { Button } from '../components/ui/controls.tsx';
+import { paneWidths } from '../contracts/settings.ts';
 import { useMeetingAudioBusy } from '../features/meeting/use-meeting-audio-busy.ts';
 import { useMeetingSession } from '../features/meeting/use-meeting-session.ts';
 import { SessionIdentityContext, type AppRole } from '../features/auth/session-role.ts';
@@ -25,6 +28,31 @@ export function App({ role = 'admin', name }: { role?: AppRole; name?: string })
   const meeting = useMeetingSession(role === 'admin');
   const meetingAudioBusy = useMeetingAudioBusy(role === 'admin' && page === 'archive');
   const { preferences, status, update, retry } = usePreferences();
+  const [resizingSidebar, setResizingSidebar] = useState<number | null>(null);
+  const sidebar = paneWidths.sidebar;
+  const sidebarCollapsed = preferences.sidebarCollapsed;
+  const sidebarPreferred = Math.min(sidebar.max, Math.max(sidebar.min, preferences.sidebarWidth));
+  // 拖拽中始终按实时宽度渲染：收纳态（72px 图标栏）也能直接向右拖出展开，不被 collapsed 锁死。
+  const sidebarWidth = resizingSidebar !== null
+    ? Math.min(sidebar.max, Math.max(sidebar.min, resizingSidebar))
+    : sidebarCollapsed ? sidebar.collapsed : sidebarPreferred;
+  const sidebarCompact = sidebarWidth <= sidebar.min + 24;
+
+  function toggleSidebar() {
+    update({ sidebarCollapsed: !sidebarCollapsed });
+  }
+
+  function resizeSidebarEnd(next: number) {
+    setResizingSidebar(null);
+    if (next <= sidebar.min + 24) {
+      // 拖到最小即收纳成图标栏，保留上次展开宽度以便双击恢复。
+      if (!sidebarCollapsed) update({ sidebarCollapsed: true });
+      return;
+    }
+    const rounded = Math.round(next);
+    if (rounded === sidebarPreferred && !sidebarCollapsed) return;
+    update({ sidebarCollapsed: false, sidebarWidth: rounded });
+  }
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = preferences.theme;
@@ -33,14 +61,15 @@ export function App({ role = 'admin', name }: { role?: AppRole; name?: string })
   useEffect(() => {
     if (!stageOnly) return;
     if (window.location.hash !== '#/stage') {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search + '#/stage');
+      // 保留历史 state：返回身份选择依赖入口在历史记录上打的标记，不能在这里清掉。
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + '#/stage');
     }
   }, [stageOnly, routePage]);
 
   useEffect(() => {
     if (!staffOnly) return;
     if (window.location.hash !== '#/archive') {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search + '#/archive');
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + '#/archive');
     }
   }, [staffOnly, routePage]);
 
@@ -50,8 +79,8 @@ export function App({ role = 'admin', name }: { role?: AppRole; name?: string })
     } finally {
       // 讲台退出登录同时清掉本机记住的设备令牌，下次进入需重新配对或登录账号。
       clearSavedStageToken();
-      // 讲台地址只留给已授权会话：退出后回到普通登录页，避免停在配对码页。
-      if (stageOnly) window.history.replaceState(null, '', window.location.pathname + window.location.search + '#/admin');
+      // 退出后回到身份选择页：清掉路由 hash 与历史 state（标记），下次进入重新压栈，避免讲台地址残留导致落错页。
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
       window.location.reload();
     }
   }
@@ -63,17 +92,30 @@ export function App({ role = 'admin', name }: { role?: AppRole; name?: string })
 
   return (
     <SessionIdentityContext.Provider value={{ role, name }}>
-      <div className="app">
+      <div className={page === 'stage' ? 'app app--stage' : 'app'}
+        style={page === 'stage' ? undefined : { '--sidebar-width': sidebarWidth + 'px' } as CSSProperties}>
         {page !== 'stage' && (
-          <Sidebar page={page} links={links} theme={preferences.theme} role={role} name={name}
-            onNavigate={() => undefined}
-            onToggleTheme={() => update({ theme: preferences.theme === 'light' ? 'dark' : 'light' })}
-            onLogout={() => void logout()} />
+          <>
+            <Sidebar page={page} links={links} theme={preferences.theme} role={role} name={name}
+              width={sidebarWidth} compact={sidebarCompact}
+              onNavigate={() => undefined}
+              onToggleTheme={() => update({ theme: preferences.theme === 'light' ? 'dark' : 'light' })}
+              onLogout={() => void logout()} />
+            <ResizablePane className="sidebar-divider" label="调整左栏宽度" direction="right"
+              min={sidebar.min}
+              max={sidebar.max}
+              value={sidebarWidth}
+              onResize={(next) => setResizingSidebar(next)}
+              onResizeCancel={() => setResizingSidebar(null)}
+              onResizeEnd={resizeSidebarEnd}
+              onToggle={toggleSidebar} />
+          </>
         )}
-        <main className="app-view" id="main-content">
+        <main className={page === "admin" ? "app-view app-view--console" : "app-view"} id="main-content">
           <Suspense fallback={<div className="app-loading" aria-busy="true" />}>
-            {page === 'admin' && <AdminPage inspectorWidth={preferences.inspectorWidth} session={meeting}
-              onInspectorWidthChange={(inspectorWidth) => update({ inspectorWidth })} />}
+            {page === 'admin' && <AdminPage inspectorWidth={preferences.inspectorWidth}
+              onInspectorWidthChange={(inspectorWidth) => update({ inspectorWidth })}
+              session={meeting} />}
             {page === 'stage' && <StagePage
               onLogout={stageOnly ? () => void logout() : undefined}
               accountName={role === 'speaker' ? name : undefined} />}

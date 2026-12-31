@@ -77,7 +77,7 @@ export interface ModelRouter {
   /** 一次完整路由调用：按场景选通道、限流、重试、降级并产出回复流。 */
   stream(
     scene: ModelScene, messages: ModelChatMessage[], signal: AbortSignal,
-    options?: { requireComplete?: boolean },
+    options?: { requireComplete?: boolean; maxTokens?: number },
   ): AsyncGenerator<string>;
   /** 适配既有 `streamQianwenChat` 形状的包装：provider / credential 参数忽略，按场景路由。 */
   streamFor(scene: ModelScene): ModelStream;
@@ -105,7 +105,7 @@ interface ChannelRuntime {
   circuitLoggedAt: number;
 }
 
-const orderedScenes: ModelScene[] = ['bot.reply', 'bot.summary', 'bot.post', 'assessment', 'minutes'];
+const orderedScenes: ModelScene[] = ['bot.reply', 'bot.summary', 'bot.post', 'assessment', 'minutes', 'questionnaire.draft'];
 const channelIds: ModelChannelId[] = ['tokenPlan', 'metered'];
 const maxSamples = 200;
 
@@ -144,6 +144,7 @@ function defaultDelay(ms: number, signal: AbortSignal): Promise<void> {
 function sceneDefaultModel(scene: ModelScene): string {
   switch (scene) {
     case 'minutes': return aiCapabilities.minutes.model;
+    case 'questionnaire.draft': return aiCapabilities.questionnaire.model;
     case 'bot.reply':
     case 'bot.summary':
     case 'bot.post':
@@ -310,7 +311,7 @@ export function createModelRouter(deps: ModelRouterDeps): ModelRouter {
 
   async function* stream(
     scene: ModelScene, messages: ModelChatMessage[], signal: AbortSignal,
-    options: { requireComplete?: boolean } = {},
+    options: { requireComplete?: boolean; maxTokens?: number } = {},
   ): AsyncGenerator<string> {
     const route = routing.routes[scene];
     const chain = [route.primary, route.fallback].filter((id): id is ModelChannelId => id !== null);
@@ -364,6 +365,7 @@ export function createModelRouter(deps: ModelRouterDeps): ModelRouter {
           const provider = providerFor(scene, channelId, policy);
           for await (const chunk of baseStream(provider, messages, signal, {
             credential, ...(options.requireComplete ? { requireComplete: true } : {}),
+            ...(options.maxTokens ? { maxTokens: options.maxTokens } : {}),
           })) {
             yielded = true;
             yield chunk;
@@ -452,7 +454,10 @@ export function createModelRouter(deps: ModelRouterDeps): ModelRouter {
     stream,
     streamFor(scene) {
       return (_provider, messages, signal, options) =>
-        stream(scene, messages, signal, { ...(options.requireComplete ? { requireComplete: true } : {}) });
+        stream(scene, messages, signal, {
+          ...(options.requireComplete ? { requireComplete: true } : {}),
+          ...(options.maxTokens ? { maxTokens: options.maxTokens } : {}),
+        });
     },
     available,
     modelFor,

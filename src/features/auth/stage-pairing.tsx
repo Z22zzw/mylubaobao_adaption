@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Icon } from '../../components/ui/icon.tsx';
+import { EntryShell } from './entry-shell.tsx';
 import './admin-login.css';
 
 const codeLength = 6;
@@ -123,32 +124,29 @@ export function StagePairing({ notice = '', onBack, onSwitchAccount, onEntered }
 
   if (resuming) {
     return (
-      <main className="admin-login" aria-label="登录讲台">
-        <div className="admin-login-card" role="status">
+      <EntryShell label="登录讲台">
+        <div className="entry-view panel-form" role="status">
           {onBack && <button type="button" className="admin-login-back" onClick={onBack}>返回身份选择</button>}
-          <div className="admin-login-mark"><Icon name="screen" /></div>
-          <div className="admin-login-title">
-            <h1>主讲人 · 进入讲台</h1>
-            <p className="muted">正在恢复讲台会话…</p>
-          </div>
+          <h1>主讲人 · 进入讲台</h1>
+          <p className="entry-sub">正在恢复讲台会话…</p>
+          <div className="standby-state"><i aria-hidden="true" /><span>正在连接</span></div>
         </div>
-      </main>
+      </EntryShell>
     );
   }
 
   return (
-    <main className="admin-login" aria-label="登录讲台">
-      <form className="admin-login-card" noValidate onSubmit={event => void submit(event)}>
+    <EntryShell label="登录讲台">
+      <form className="entry-view panel-form" noValidate onSubmit={event => void submit(event)}>
         {onBack && <button type="button" className="admin-login-back" onClick={onBack}>返回身份选择</button>}
-        <div className="admin-login-mark"><Icon name="screen" /></div>
-        <div className="admin-login-title">
-          <h1>主讲人 · 进入讲台</h1>
-          <p className="muted">输入控台「配对讲台」里的 6 位配对码</p>
-        </div>
-        {notice && <p className="admin-login-hint" role="status">{notice}</p>}
-        <div className="admin-login-fields">
-          <label className="admin-login-field" htmlFor="stage-pair-code">
-            <span>配对码</span>
+        <h1>主讲人 · 进入讲台</h1>
+        <p className="entry-sub">输入控台「配对讲台」里的 6 位配对码。</p>
+        {notice && (
+          <p className="entry-notice" role="status"><Icon name="info" /><span>{notice}</span></p>
+        )}
+        <div className="auth-body">
+          <div className="field-wrap">
+            <label className="field-label" htmlFor="stage-pair-code">配对码</label>
             <div className="stage-pair-box">
               <span className="stage-pair-cells" aria-hidden="true">
                 {Array.from({ length: codeLength }, (_, index) => (
@@ -158,7 +156,7 @@ export function StagePairing({ notice = '', onBack, onSwitchAccount, onEntered }
                   >{code[index] ?? ''}</span>
                 ))}
               </span>
-              <input ref={codeRef} id="stage-pair-code" className="field stage-pair-input" type="text" value={code}
+              <input ref={codeRef} id="stage-pair-code" className="field-input stage-pair-input" type="text" value={code}
                 onChange={event => setCode(cleanCode(event.target.value))}
                 onClick={event => { const input = event.currentTarget; input.setSelectionRange(input.value.length, input.value.length); }}
                 onFocus={event => { const input = event.currentTarget; input.setSelectionRange(input.value.length, input.value.length); }}
@@ -166,18 +164,20 @@ export function StagePairing({ notice = '', onBack, onSwitchAccount, onEntered }
                 maxLength={codeLength} placeholder="6 位配对码" aria-invalid={error ? true : undefined}
                 aria-describedby={error ? 'stage-pair-error' : undefined} required autoFocus />
             </div>
-          </label>
+          </div>
+          {error && <p className="admin-login-error" id="stage-pair-error" role="alert"><Icon name="alert" /><span>{error}</span></p>}
         </div>
-        {error && <p className="admin-login-error" id="stage-pair-error" role="alert">{error}</p>}
-        <button className={`btn primary admin-login-submit${done ? ' is-done' : ''}`} type="submit" disabled={busy} aria-busy={busy}>
-          {busy && !done && <span className="admin-login-spinner" aria-hidden="true" />}
-          {done ? '已进入' : busy ? '正在验证…' : '进入讲台'}
-        </button>
-        <p className="admin-login-hint muted">配对码只开放讲台放映，不能进入控台、档案库与设置。本机配对一次后自动记住，换场或重开直接进入；换码、撤销配对或退出登录后失效。</p>
-        {onSwitchAccount && (
-          <button type="button" className="admin-login-switch" onClick={onSwitchAccount}>使用主讲人账号登录</button>
-        )}
+        <div className="auth-actions">
+          <button className={`btn primary admin-login-submit${done ? ' is-done' : ''}`} type="submit" disabled={busy} aria-busy={busy}>
+            {busy && !done && <span className="admin-login-spinner" aria-hidden="true" />}
+            {done ? '已进入' : busy ? '正在验证…' : '进入讲台'}
+          </button>
+          {onSwitchAccount && (
+            <button type="button" className="admin-login-switch" onClick={onSwitchAccount}>使用主讲人账号登录</button>
+          )}
+        </div>
+        <p className="auth-foot">配对码只开放讲台放映，不能进入控台、档案库与设置。本机配对一次后自动记住，换场或重开直接进入；换码、撤销配对或退出登录后失效。</p>
       </form>
-    </main>
+    </EntryShell>
   );
 }

@@ -25,6 +25,10 @@ test('实时通道快速重连，高频命令乐观更新且不锁界面', () =>
 
   const session = readFileSync(new URL('./use-meeting-session.ts', import.meta.url), 'utf8');
   assert.match(session, /action\.action === 'course-page'/, '翻页乐观更新');
+  assert.match(session, /action\.action === 'course-playback'/, '课件音视频播控乐观更新');
+  assert.match(session, /updatedAt: serverNow/, '乐观播控写当前服务端时间，不用陈旧快照 serverTime');
+  assert.doesNotMatch(session, /updatedAt: snapshot\.serverTime/, '不再用快照时间推算播放位置');
+  assert.match(session, /value\.revision < before\.revision/, '乱序旧快照不回退已确认状态');
   assert.match(session, /action\.action === 'set-stage-scene'/, '画面档位乐观更新');
   assert.match(session, /isMeetingLifecycleAction\(action\.action\)/, '仅生命周期命令冻结编辑');
   assert.doesNotMatch(session, /JSON\.stringify\(next\?\.minutesView \?\? null\)/, '快照比较不再全量序列化纪要视图');

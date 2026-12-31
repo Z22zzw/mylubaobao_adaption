@@ -6,6 +6,7 @@ import { canRemoveCourse, type Asset } from '../../contracts/assets.ts';
 import type { CanvasLayout } from '../../contracts/layout.ts';
 import { assetContentUrl } from '../meeting/meeting-api.ts';
 import { loadCoursePage, peekCoursePage } from '../meeting/course-page-cache.ts';
+import { loadPptThumb, loadTextPreview, peekPptThumb, peekTextPreview } from '../meeting/course-thumb-cache.ts';
 import { pickAdjacentCourse, selectCourse, withCourse } from '../meeting/course-queue.ts';
 import { preloadPptDeck } from '../meeting/ppt-deck-cache.ts';
 import { uploadLabel } from '../meeting/upload-progress.ts';
@@ -45,8 +46,10 @@ export function AdminCourseStrip({
   onReload: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  const courses = assets.filter(asset =>
-    layout.courseQueue.includes(asset.id) || (asset.purpose === 'course' && !asset.removedFromList));
+  // 课件条只认本场队列：顺序与讲台一致，移除后立即消失，不依赖资产列表的 removedFromList 兜底。
+  const courses = layout.courseQueue
+    .map(id => assets.find(asset => asset.id === id))
+    .filter((asset): asset is Asset => Boolean(asset));
   const unavailable = layout.courseQueue.filter(id => !assets.some(asset => asset.id === id));
   const activeCourseId = layout.activeCourseId;
   const activeCourse = assets.find(asset => asset.id === activeCourseId);
@@ -100,6 +103,25 @@ export function AdminCourseStrip({
     }
     return () => controllers.forEach(controller => controller.abort());
   }, [pagedKey, pageAttempt]);
+
+  // PPT 首页与文本开头：与 PDF/Word 首屏同一目标——卡片显示真实封面而不是文件图标。
+  const [, setThumbTick] = useState(0);
+  const thumbSignature = courses.filter(asset => asset.available && (asset.kind === 'ppt' || asset.kind === 'text'))
+    .map(asset => `${asset.id}:${asset.kind}:${asset.checksum}`).join('|');
+  useEffect(() => {
+    let active = true;
+    for (const asset of courses) {
+      if (!asset.available || (asset.kind !== 'ppt' && asset.kind !== 'text')) continue;
+      const key = asset.id + ':' + asset.checksum;
+      const url = assetContentUrl(asset.id, asset.checksum);
+      if (asset.kind === 'ppt' && !peekPptThumb(key)) {
+        void loadPptThumb(url, key).then(() => { if (active) setThumbTick(value => value + 1); });
+      } else if (asset.kind === 'text' && peekTextPreview(key) === undefined) {
+        void loadTextPreview(url, key).then(() => { if (active) setThumbTick(value => value + 1); });
+      }
+    }
+    return () => { active = false; };
+  }, [thumbSignature]);
 
   const activePreview = activeCourseId && activeCourse ? cachedPreview(activeCourse) : undefined;
   const total = pagedKind && activePreview?.status === 'ready' ? activePreview.pageCount ?? null : null;
@@ -195,6 +217,9 @@ export function AdminCourseStrip({
           {courses.map(asset => {
             const active = activeCourseId === asset.id;
             const preview = cachedPreview(asset);
+            const thumbKey = asset.id + ':' + asset.checksum;
+            const pptThumb = asset.available && asset.kind === 'ppt' ? peekPptThumb(thumbKey) : undefined;
+            const textPreview = asset.available && asset.kind === 'text' ? peekTextPreview(thumbKey) : undefined;
             return (
               <div key={asset.id} className="course-card" data-active={active}>
                 <button type="button" className="course-card-select" aria-pressed={active}
@@ -208,6 +233,10 @@ export function AdminCourseStrip({
                       <video src={assetContentUrl(asset.id, asset.checksum) + '#t=0.1'} muted playsInline preload="metadata" />
                     ) : asset.available && (asset.kind === 'pdf' || asset.kind === 'word') && preview?.status === 'ready' && preview.url ? (
                       <img src={preview.url} alt="" />
+                    ) : pptThumb ? (
+                      <img src={pptThumb} alt="" />
+                    ) : textPreview ? (
+                      <span className="course-card-text" aria-hidden="true">{textPreview}</span>
                     ) : (
                       <Icon name="file" />
                     )}

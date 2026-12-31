@@ -276,3 +276,41 @@ test('参与页：随堂作业支持多条作业卡、待提交徽标与新作�
   assert.match(participantCss, /\.classwork-alert\s*\{[\s\S]*?position:\s*fixed;/, '新作业提醒浮在页面顶部');
   assert.match(participantCss, /\.classwork-assignment-card\.is-selected\s*\{/, '选中的作业卡有明确选中态');
 });
+
+test('参与页：问卷调查入口、提醒与作答脚本和 HTML 节点对齐', () => {
+  const qJs = readFileSync(new URL('./participant-questionnaire.js', import.meta.url), 'utf8');
+  // 脚本按 id 取的全部节点都必须在 HTML 中存在（含课堂入口、我的页、桌速览、提醒条与抽屉）。
+  const referenced = new Set([
+    ...[...qJs.matchAll(/getElementById\(\s*'([^']+)'\s*\)/g)].map(match => match[1]),
+    ...[...qJs.matchAll(/querySelector\([^)]*#([a-z0-9-]+)/gi)].map(match => match[1]),
+  ]);
+  for (const id of referenced) assert.ok(htmlIds.has(id), `participant.html 缺少问卷脚本引用的 id="${id}"`);
+  for (const id of ['questionnaire-open', 'questionnaire-open-hint', 'questionnaire-open-badge',
+    'questionnaire-alert', 'questionnaire-alert-text', 'questionnaire-alert-open', 'questionnaire-alert-close',
+    'questionnaire-sidebar', 'questionnaire-body', 'questionnaire-status', 'mine-questionnaire',
+    'questionnaire-mine-value', 'desk-ov-questionnaire-item', 'desk-ov-questionnaire-badge']) {
+    assert.ok(htmlIds.has(id), `participant.html 缺少问卷节点 id="${id}"`);
+  }
+  assert.match(html, /id="questionnaire-alert"[^>]*role="status"[^>]*hidden>/, '新问卷提醒默认隐藏且为 role=status');
+  assert.match(html, /class="classwork-alert-title">有新问卷待填写</, '提醒标题必须是「有新问卷待填写」');
+  assert.match(participantJs, /setupQuestionnaire\(\{/, 'participant.js 必须挂载问卷模块');
+  assert.match(participantJs, /questionnaireTrigger\.hidden = !qState \|\| \(qState\.bound === true && qState\.items\.length === 0\);/,
+    '入口可见性：未绑定但有已发布问卷也显示（引导绑定），无问卷隐藏');
+  assert.match(participantJs, /const total = \(classworkOn \? classworkTabPending : 0\) \+ \(questionnaireOn \? questionnaireTabPending : 0\);/,
+    '课堂 Tab 角标合并随堂作业待提交数与问卷待填写数');
+  assert.match(participantJs, /if \(go === 'questionnaire'\)[\s\S]{0,160}questionnaireTrigger\.click\(\);/, '桌速览问卷行复用课堂入口');
+  assert.match(qJs, /if \(!seeded\) \{[\s\S]*?if \(bound\) \{[\s\S]*?seeded = true;[\s\S]*?\}/,
+    '首次绑定前的未绑定快照不能记已见，否则绑定后会对已有旧问卷误弹提醒');
+  assert.match(qJs, /alertIds\.every\(id => !items\.some\(item => item\.id === id && !submittedIds\.has\(item\.id\)\)\)\) hideAlert\(\);/,
+    '提醒条上的问卷被撤回或提交后立即收起');
+  assert.match(qJs, /if \(footerText && !detail\.submitted && phase !== 'ended'\) \{/, '只读回显页脚（已提交，不可修改 / 课程已结束）不得被进度文案覆盖');
+  assert.match(qJs, /if \(phase === 'paused'\) \{\s*setSubmitFailure\('课间休息中，上课后再提交；作答已保留。'\);/, '课间提交保留草稿并提示');
+  assert.match(qJs, /const draftPrefix = 'mylubaobao\.questionnaire\.draft\.'/, '草稿按问卷 id 作前缀存本机 localStorage');
+  assert.match(qJs, /writeDraftRaw\(detail\.id, draftPayload\(\)\)/, '输入时把当前作答写入本机草稿');
+  assert.match(qJs, /data-invalid="true"/, '必答缺失在题目上标记 data-invalid');
+  assert.match(participantCss, /\.pq-panel--form\s*\{[\s\S]*?display:\s*flex;[\s\S]*?overflow:\s*hidden;/, '作答表单固定头尾布局，不再用 sticky 覆盖内容');
+  assert.match(participantCss, /\.pq-scroll\s*\{[\s\S]*?overflow-y:\s*auto;/, '仅中间题目区独立滚动');
+  assert.doesNotMatch(participantCss, /\.pq-progress\s*\{[\s\S]*?position:\s*sticky;/, '作答进度不得吸顶覆盖内容');
+  assert.doesNotMatch(participantCss, /\.pq-footer\s*\{[\s\S]*?position:\s*sticky;/, '提交栏不得吸底覆盖内容');
+  assert.match(qJs, /const scroll = make\('div', 'pq-scroll'\);/, '题目内容放进独立滚动区');
+});

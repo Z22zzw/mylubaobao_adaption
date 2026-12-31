@@ -19,9 +19,11 @@ import {
 } from './participant-core.ts';
 import {
   participantAdminJs, participantClassworkJs, participantCaptionsJs, participantCourseJs, participantCss,
-  participantHtml, participantJs, participantLearnerJs, participantStudyCourseJs,
+  participantHtml, participantJs, participantLearnerJs, participantQuestionnaireJs, participantStudyCourseJs,
 } from './participant-page.ts';
 import { registerStudentCourseRoutes, resolveStageCourse } from './student-course-routes.ts';
+import { registerParticipantQuestionnaireRoutes } from '../questionnaires/questionnaire-participant.ts';
+import type { QuestionnaireStore } from '../questionnaires/questionnaire-store.ts';
 
 type Store = ReturnType<typeof createInteractionStore>;
 
@@ -78,6 +80,8 @@ export type CloudShareView = {
   renderWordPage?: ReturnType<typeof createWordPreview>['render'];
   /** AI 学伴旁路（与局域网入口同一实现）。 */
   bot?: InteractionBotHooks;
+  /** 问卷调查（管理与手机端共用同一份存储）。 */
+  questionnaire?: QuestionnaireStore;
 };
 
 type CloudClasswork = NonNullable<CloudShareView['classwork']> extends (...args: never[]) => infer R ? R : never;
@@ -216,6 +220,7 @@ export function createCloudPublicInteraction(store: Store, app: FastifyInstance,
       : null;
     const transcriptShared = active.invitation.transcriptShared && layout.transcriptSidebar;
     const classwork = active && view.classwork ? view.classwork(meetingId) : undefined;
+    const boundForQuestionnaire = active && view.classwork ? view.classwork(meetingId).boundStudentId(participant.id) : null;
     const bot: ParticipantBotState = view.bot
       ? view.bot.participantState(meetingId, participant.id)
       : { enabled: false, name: botDefaultName, replyEnabled: false, welcome: null };
@@ -228,6 +233,8 @@ export function createCloudPublicInteraction(store: Store, app: FastifyInstance,
       appearance: layout.appearance,
       frequentSidebar: layout.frequentSidebar,
       classwork: classwork ? classwork.status(participant.id) : view.classworkStatus(participant.id),
+      questionnaire: view.questionnaire
+        ? view.questionnaire.participantState(meetingId, participant.id, boundForQuestionnaire ?? null) : null,
       studentProfileSidebar: studentId && view.readStudentProfile ? layout.studentProfileSidebar : null,
       ...(captions && captions.status !== 'error' ? { captionsEnabled: true } : {}),
       ...(minutes !== undefined ? { minutesSidebar: { style: minutesStyle, revision: minutes?.revision ?? null } } : {}),
@@ -252,6 +259,7 @@ export function createCloudPublicInteraction(store: Store, app: FastifyInstance,
     app.get('/participant.css', (_request, reply) => reply.type('text/css; charset=utf-8').send(participantCss));
     app.get('/participant.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantJs));
     app.get('/participant-classwork.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantClassworkJs));
+    app.get('/participant-questionnaire.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantQuestionnaireJs));
     app.get('/participant-captions.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantCaptionsJs));
     app.get('/participant-learner.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantLearnerJs));
     app.get('/participant-course.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantCourseJs));
@@ -294,7 +302,8 @@ export function createCloudPublicInteraction(store: Store, app: FastifyInstance,
         const classworkSignature = classwork
           ? `${classwork.enabled() ? 1 : 0}:${(classwork.publications?.() ?? []).map(item => (item as { id?: string }).id ?? '').join(',')}`
           : '';
-        return `${phase}|${captionsEnabled}|${captionsRevision}|${minutesRevision}|${classworkSignature}|` +
+        const questionnaireSignature = view.questionnaire?.signature(meetingId) ?? '';
+        return `${phase}|${captionsEnabled}|${captionsRevision}|${minutesRevision}|${classworkSignature}|${questionnaireSignature}|` +
           `${displayCourseId ?? ''}|${coursePage ?? 1}|` +
           JSON.stringify([appearance, frequentSidebar, studentProfileSidebar, learnerSidebar, minutesSidebar, transcriptSidebar, mobileCourseId]);
       } : undefined,
@@ -392,6 +401,26 @@ export function createCloudPublicInteraction(store: Store, app: FastifyInstance,
       participant.hasInteracted = true;
       return { accepted: true, clientMessageId, text };
     });
+
+    if (view.questionnaire) {
+      registerParticipantQuestionnaireRoutes(app, {
+        store: view.questionnaire,
+        meetingId: () => current().invitation.meetingId,
+        phase: () => openMeeting(current().invitation.meetingId)?.phase ?? 'ended',
+        authenticate: request => {
+          const participant = requireIdentity(request);
+          const meetingId = current().invitation.meetingId;
+          const bound = view.classwork?.(meetingId)?.boundStudentId(participant.id) ?? null;
+          const student = bound ? view.resolveStudent?.(bound) ?? null : null;
+          return {
+            participantId: participant.id,
+            studentId: bound,
+            name: student?.name ?? participant.profile?.name ?? '',
+            className: student?.className ?? participant.profile?.className ?? '',
+          };
+        },
+      });
+    }
 
     if (view?.classwork) {
       const getSession = () => {

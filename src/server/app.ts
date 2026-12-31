@@ -39,6 +39,10 @@ import { createMeetingArchiveService } from './modules/archives/meeting-archive-
 import { createAssetStore } from './modules/assets/asset-store.ts';
 import { registerAssetRoutes } from './modules/assets/asset-routes.ts';
 import { registerAssignmentRoutes } from './modules/assignments/assignment-routes.ts';
+import { aiCapabilities } from '../contracts/ai-capabilities.ts';
+import { registerQuestionnaireRoutes } from './modules/questionnaires/questionnaire-routes.ts';
+import { createQuestionnaireStore } from './modules/questionnaires/questionnaire-store.ts';
+import { createQuestionnaireDraftService } from './modules/questionnaires/questionnaire-ai.ts';
 import { createAssignmentStore } from './modules/assignments/assignment-store.ts';
 import { createClassworkSession } from './modules/assignments/classwork-session.ts';
 import { createLearnerStore } from './modules/assignments/learner-store.ts';
@@ -235,6 +239,8 @@ function validWidth(value: unknown, { min, max }: { min: number; max: number }) 
 const preferenceValidators = {
   theme: (value) => value === 'light' || value === 'dark',
   inspectorWidth: (value) => validWidth(value, paneWidths.inspector),
+  sidebarWidth: (value) => validWidth(value, paneWidths.sidebar),
+  sidebarCollapsed: (value) => typeof value === 'boolean',
 } satisfies Record<keyof AppPreferences, (value: unknown) => boolean>;
 
 function validPatch(value: unknown): value is Partial<AppPreferences> {
@@ -476,6 +482,12 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
       routing: routing ?? resolveModelRouting(),
       log: (event, detail) => { app.log.info(detail, event); },
     });
+    const questionnaireDrafts = createQuestionnaireDraftService({
+      stream: (messages, signal) => modelRouter.stream('questionnaire.draft', messages, signal, { maxTokens: 2048 }),
+      available: () => modelRouter.available('questionnaire.draft'),
+      model: aiCapabilities.questionnaire.model,
+      log: (event, detail) => { app.log.info(detail, event); },
+    });
     // 只读观测接口（默认管理员会话才能访问，教务组 / 讲台会话 403）：压测与现场排查看路由、并发、429、降级。
     app.get('/api/model-routing/stats', (_request, reply) =>
       reply.header('Cache-Control', 'no-store').send(modelRouter.snapshot()));
@@ -585,6 +597,7 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
     };
     const students = createStudentStore(db);
     const assignments = createAssignmentStore(db, students.fieldRoles);
+    const questionnaires = createQuestionnaireStore(db, { roster: () => students.participantRoster() });
     const learner = createLearnerStore(db, Date.now, students.fieldRoles);
     // 云端沙箱会在重发布或重启时重建并清空 SQLite。若不自动补齐默认千问配置，
     // 空库下前端 canSendChat 无可用模型，对话/纪要/字幕会全部提示「请在设置→模型连接千问」，
@@ -694,6 +707,7 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
       layout: id => ({ ...meetings.participantView(id), coursePage: meetings.getCurrent().coursePage.page }),
       backgroundAssets: assets,
       classwork: meetingId => createClassworkSession({ meetingId, assignments }),
+      questionnaire: questionnaires,
       studentRoster: students.participantRoster,
       isAdmin: students.isAdmin,
       resolveStudent: students.resolveParticipantStudent,
@@ -810,6 +824,7 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
       // extendState 优先用 classwork session 读取真实作业状态；此字段仅作类型占位。
       classworkStatus: () => null,
       classwork: cloudClasswork,
+      questionnaire: questionnaires,
       course: (_meetingId, surface, layout) => {
         const id = surface === 'display' ? layout.displayCourseId : layout.mobileCourseId;
         if (!id) return null;
@@ -890,6 +905,11 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
       registerCaptionRoutes(scope, captions);
     });
     registerAssignmentRoutes(app, assignments, learner);
+    registerQuestionnaireRoutes(app, questionnaires, questionnaireDrafts, {
+      meetingExists: id => {
+        try { meetings.getMeeting(id); return true; } catch { return false; }
+      },
+    });
     const archives = createMeetingArchiveService(assets, recordings, captions.transcript, minutes.status, questions.archiveQuestions);
     registerLayoutSchemeRoutes(app, layoutSchemes);
     registerMeetingRoutes(app, meetings, archives, {
@@ -1043,6 +1063,7 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
     app.addHook('preClose', () => minutes.shutdown());
     app.addHook('preClose', () => botRef.api?.shutdown());
     app.addHook('preClose', () => questionAssessor.shutdown());
+    app.addHook('preClose', () => questionnaireDrafts.shutdown());
     app.addHook('preClose', () => modelRouter.shutdown());
     app.addHook('preClose', () => voiceWakeRef.service?.shutdown());
     app.addHook('preClose', async () => {

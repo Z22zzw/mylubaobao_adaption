@@ -6,8 +6,8 @@ import type { ParticipantAppearance, ParticipantSidebarStyle } from '../../../co
 import { defaultLayout, dynamicTextIds, ensureLayoutNodes, upgradeLegacyTypography, type CanvasLayout, type DynamicTextId, type Surface } from '../../../contracts/layout.ts';
 import type { MeetingArchiveRecord } from '../../../contracts/meeting-archive.ts';
 import {
-  breakCountdownLimits, countdownLimits, type MeetingArchiveSummary, type MeetingCommand, type MeetingSnapshot,
-  type MeetingSummary, type StageScene,
+  breakCountdownLimits, countdownLimits, type CoursePlaybackState, type MeetingArchiveSummary, type MeetingCommand,
+  type MeetingSnapshot, type MeetingSummary, type StageScene,
 } from '../../../contracts/meeting.ts';
 
 type MeetingState = Omit<MeetingSnapshot, 'serverTime'> & {
@@ -50,6 +50,38 @@ function freshCountdown(durationMs: number = countdownLimits.default,
   };
 }
 
+function freshPlayback(assetId: string | null = null): CoursePlaybackState {
+  return { assetId, playing: false, positionMs: 0, updatedAt: 0, resumeOnContinue: false, revision: 0 };
+}
+
+/** 播放位置（毫秒）：playing 时按服务端时钟从 updatedAt 推进。 */
+function playbackPosition(playback: CoursePlaybackState, time: number) {
+  return playback.playing ? playback.positionMs + Math.max(0, time - playback.updatedAt) : playback.positionMs;
+}
+
+/** 把播放状态对齐到给定课件：停止并归零，递增 revision 让两端重新对齐。 */
+function resetPlayback(playback: CoursePlaybackState, assetId: string | null, time: number): CoursePlaybackState {
+  return { assetId, playing: false, positionMs: 0, updatedAt: time, resumeOnContinue: false, revision: playback.revision + 1 };
+}
+
+/** 冻结当前播放位置：课间（resumeOnContinue=true）继续上课续播，结束态不再续播。 */
+function freezePlayback(playback: CoursePlaybackState, time: number, resumeOnContinue: boolean): CoursePlaybackState {
+  if (!playback.playing && !playback.resumeOnContinue) return playback;
+  return {
+    ...playback,
+    playing: false,
+    positionMs: playbackPosition(playback, time),
+    updatedAt: time,
+    resumeOnContinue: resumeOnContinue && playback.playing,
+    revision: playback.revision + 1,
+  };
+}
+
+function resumePlayback(playback: CoursePlaybackState, time: number): CoursePlaybackState {
+  if (!playback.resumeOnContinue) return playback;
+  return { ...playback, playing: true, updatedAt: time, resumeOnContinue: false, revision: playback.revision + 1 };
+}
+
 /** 新课程沿用排版、模块开关、文字样式与背景，但清空上一场课件队列与当前课件。 */
 function clearCourseSelection(layout: CanvasLayout): CanvasLayout {
   return layout.courseQueue.length || layout.activeCourseId !== null
@@ -74,6 +106,7 @@ function draftMeeting(previous?: MeetingState): MeetingState {
     dynamicContent: {},
     stageScene: 'layout',
     coursePage: { page: 1, revision: 0 },
+    coursePlayback: freshPlayback(),
     countdown: freshCountdown(),
   };
 }
@@ -104,6 +137,21 @@ function parseState(value: string): MeetingState {
   if (!state.coursePage || !Number.isSafeInteger(state.coursePage.page) || state.coursePage.page < 1 ||
       !Number.isSafeInteger(state.coursePage.revision) || state.coursePage.revision < 0) {
     state.coursePage = { page: 1, revision: 0 };
+  }
+  // 旧快照没有共享播放状态：回填空状态，首次播放时再写入。
+  const playback = state.coursePlayback as Partial<CoursePlaybackState> | undefined;
+  if (!playback || typeof playback !== 'object'
+      || (playback.assetId !== null && typeof playback.assetId !== 'string')
+      || typeof playback.playing !== 'boolean'
+      || typeof playback.positionMs !== 'number' || !Number.isFinite(playback.positionMs) || playback.positionMs < 0
+      || typeof playback.updatedAt !== 'number' || !Number.isFinite(playback.updatedAt)
+      || typeof playback.resumeOnContinue !== 'boolean'
+      || typeof playback.revision !== 'number' || !Number.isSafeInteger(playback.revision) || playback.revision < 0) {
+    state.coursePlayback = freshPlayback();
+  }
+  // 课间/结束不存在「正在播放」：旧版本在课间误写入的 playing=true 读取时归位为暂停且不再自动续播。
+  if ((state.phase === 'paused' || state.phase === 'ended') && state.coursePlayback.playing) {
+    state.coursePlayback = { ...state.coursePlayback, playing: false, resumeOnContinue: false };
   }
   // 旧版「开始新课程」整份继承上一场 layouts：revision 仍为 1 的未上课草稿没有经过任何用户编辑，
   // 读取时清掉继承的课件队列与当前课件，避免线上/本机已存的旧草稿进入时还显示上一场课件。
@@ -164,6 +212,7 @@ function finish(state: MeetingState, now: number): MeetingState {
     archiveStatus: 'partial',
     // 结束即停在纪要与作业分栏；结束态仍可切换其它画面档位。
     stageScene: 'summary',
+    coursePlayback: freezePlayback(state.coursePlayback, now, false),
     countdown: stopCountdown(state.countdown),
   };
 }
@@ -376,6 +425,8 @@ export function createMeetingStore(
           phase: 'paused',
           stageScene: 'break',
           sceneBeforeBreak: state.stageScene === 'break' ? state.sceneBeforeBreak : state.stageScene,
+          // 课间冻结课件播放位置，继续上课时自动续播。
+          coursePlayback: freezePlayback(state.coursePlayback, time, true),
           countdown: {
             ...stopCountdown(state.countdown, state.countdown.deadlineAt !== null,
               time + state.countdown.breakDurationMs),
@@ -391,6 +442,7 @@ export function createMeetingStore(
           phase: 'running',
           // 课间切过其它档位则保持；仍停在课间休息档时恢复进课间前的档位。
           ...(state.stageScene === 'break' ? { stageScene: sceneBeforeBreak ?? 'layout' } : {}),
+          coursePlayback: resumePlayback(state.coursePlayback, time),
           countdown: {
             ...state.countdown,
             deadlineAt: state.countdown.resumeOnContinue ? time + state.countdown.remainingMs : null,
@@ -421,7 +473,10 @@ export function createMeetingStore(
         return {
           ...state,
           layouts: { ...state.layouts, [command.surface]: command.layout },
-          ...(courseChanged ? { coursePage: { page: 1, revision: state.coursePage.revision + 1 } } : {}),
+          ...(courseChanged ? {
+            coursePage: { page: 1, revision: state.coursePage.revision + 1 },
+            coursePlayback: resetPlayback(state.coursePlayback, command.layout.activeCourseId, time),
+          } : {}),
         };
       }
       case 'set-stage-scene':
@@ -432,6 +487,32 @@ export function createMeetingStore(
       case 'course-page':
         return { ...state, coursePage: { page: command.page,
           revision: state.coursePage.revision + (state.coursePage.page === command.page ? 0 : 1) } };
+      case 'course-playback': {
+        const activeCourseId = state.layouts.display.activeCourseId;
+        if (!activeCourseId || activeCourseId !== command.assetId) {
+          throw new MeetingStoreError(409, 'COURSE_CHANGED', '当前课件已切换，请重新操作。');
+        }
+        // 课间冻结期间不接受播放指令：拒绝把 playing 写回 true（否则继续上课会自动播放），
+        // 过期的暂停指令也不改写冻结位置与「继续上课续播」标记。
+        if (state.phase === 'paused') {
+          if (command.playing) {
+            throw new MeetingStoreError(409, 'INVALID_TRANSITION', '课间休息中不能播放课件。');
+          }
+          return state;
+        }
+        const positionMs = Number.isFinite(command.positionMs) ? Math.max(0, Math.round(command.positionMs)) : 0;
+        return {
+          ...state,
+          coursePlayback: {
+            assetId: command.assetId,
+            playing: command.playing,
+            positionMs,
+            updatedAt: time,
+            resumeOnContinue: false,
+            revision: state.coursePlayback.revision + 1,
+          },
+        };
+      }
       case 'remove-course':
       case 'remove-ppt-course': {
         const { assetId } = command;
@@ -442,7 +523,10 @@ export function createMeetingStore(
           ...state,
           layouts: { display: nextDisplay, mobile: detachCourse(mobile, assetId) },
           ...(nextDisplay.activeCourseId !== display.activeCourseId
-            ? { coursePage: { page: 1, revision: state.coursePage.revision + 1 } } : {}),
+            ? {
+              coursePage: { page: 1, revision: state.coursePage.revision + 1 },
+              coursePlayback: resetPlayback(state.coursePlayback, nextDisplay.activeCourseId, time),
+            } : {}),
         };
       }
       case 'set-display-override': {

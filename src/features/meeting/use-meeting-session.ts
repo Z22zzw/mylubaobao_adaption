@@ -34,11 +34,23 @@ function minutesViewSignature(value: MeetingSnapshot['dynamicContent']['minutes'
   ].join('|');
 }
 
-function showEdit(snapshot: MeetingSnapshot, item: QueuedAction): MeetingSnapshot {
+function showEdit(snapshot: MeetingSnapshot, item: QueuedAction, serverNow: number): MeetingSnapshot {
   if (snapshot.id !== item.meetingId) return snapshot;
   const action = item.action;
   if (action.action === 'replace-layout') {
-    return { ...snapshot, layouts: { ...snapshot.layouts, [action.surface]: action.layout } };
+    const courseChanged = action.surface === 'display' &&
+      snapshot.layouts.display.activeCourseId !== action.layout.activeCourseId;
+    return {
+      ...snapshot,
+      layouts: { ...snapshot.layouts, [action.surface]: action.layout },
+      // 切课件与传入新课件：乐观状态同步把共享播放归零到新课件，与服务端一致，避免旧播放态闪到新课件上。
+      ...(courseChanged ? {
+        coursePlayback: {
+          assetId: action.layout.activeCourseId, playing: false, positionMs: 0,
+          updatedAt: serverNow, resumeOnContinue: false, revision: snapshot.coursePlayback.revision + 1,
+        },
+      } : {}),
+    };
   }
   if (action.action === 'set-display-override') {
     const overrides = { ...snapshot.displayOverrides[action.surface] };
@@ -49,6 +61,17 @@ function showEdit(snapshot: MeetingSnapshot, item: QueuedAction): MeetingSnapsho
   if (action.action === 'set-stage-scene') return { ...snapshot, stageScene: action.scene };
   if (action.action === 'course-page' && action.page !== snapshot.coursePage.page) {
     return { ...snapshot, coursePage: { page: action.page, revision: snapshot.coursePage.revision + 1 } };
+  }
+  if (action.action === 'course-playback') {
+    // 必须用当前服务端时间：快照里的 serverTime 是上一次状态变化的时间，空闲越久越陈旧，
+    // 用它当 updatedAt 会把播放位置按「空闲时长」往前推算，点播放就跳位甚至直接跳到结尾（看起来像按钮没反应）。
+    return {
+      ...snapshot,
+      coursePlayback: {
+        assetId: action.assetId, playing: action.playing, positionMs: action.positionMs,
+        updatedAt: serverNow, resumeOnContinue: false, revision: snapshot.coursePlayback.revision + 1,
+      },
+    };
   }
   if (action.action === 'update-metadata') return { ...snapshot, topic: action.topic, speaker: action.speaker };
   return snapshot;
@@ -71,12 +94,16 @@ export function useMeetingSession(enabled: boolean) {
   const [busy, setBusy] = useState(false);
   const [commandPending, setCommandPending] = useState(false);
   const [clockOffset, setClockOffset] = useState(0);
+  // 服务端时钟差的最新值（不随 250ms 抖动阈值节流），供乐观更新写「当前服务端时间」。
+  const clockOffsetRef = useRef(0);
   // 现场投屏会切走网络，界面必须自己说出来，而不是让按钮看似失效。
   const [online, setOnline] = useState(() => navigator.onLine !== false);
   const retryRef = useRef<() => void>(() => {});
 
   const applySnapshot = useCallback((value: MeetingSnapshot, force = false) => {
     const before = saved.current;
+    // 乱序返回的旧快照（如讲台 PATCH 与轮询并发）绝不能把已确认的新状态回退，否则播放/暂停会来回闪。
+    if (before && value.id === before.id && value.revision < before.revision) return;
     const previousMinutesSig = minutesViewSignature(before?.dynamicContent.minutes);
     if (force || value.id !== before?.id || value.revision !== before.revision ||
         dynamicTextIds.some(id => {
@@ -93,6 +120,7 @@ export function useMeetingSession(enabled: boolean) {
       // 网络往返会让 serverTime 差值抖动十几毫秒；它只用于把倒计时对齐到服务端时钟，
       // 小幅抖动不值得触发重渲染，真正漂移超过 250ms 才更新。
       const offset = value.serverTime - Date.now();
+      clockOffsetRef.current = offset;
       setClockOffset(previous => Math.abs(previous - offset) > 250 ? offset : previous);
     }
   }, []);
@@ -190,7 +218,8 @@ export function useMeetingSession(enabled: boolean) {
   }, [failure?.retryable]);
 
   function publish() {
-    setSnapshot(saved.current && queue.current.reduce(showEdit, saved.current));
+    const serverNow = Date.now() + clockOffsetRef.current;
+    setSnapshot(saved.current && queue.current.reduce((state, item) => showEdit(state, item, serverNow), saved.current));
     // 只有生命周期切换需要冻结编辑；翻页、切档、排版等高频动作乐观更新且排队串行提交，无需锁住界面。
     setCommandPending(queue.current.some(({ action }) => isMeetingLifecycleAction(action.action)));
   }
@@ -229,7 +258,9 @@ export function useMeetingSession(enabled: boolean) {
           return;
         }
         saved.current = result;
-        setClockOffset(result.serverTime - Date.now());
+        const offset = result.serverTime - Date.now();
+        clockOffsetRef.current = offset;
+        setClockOffset(offset);
         queue.current.shift();
         entry.finish(result);
         publish();
@@ -276,7 +307,9 @@ export function useMeetingSession(enabled: boolean) {
       failed.current = null;
       setFailure(null);
       setLoadError('');
-      setClockOffset(result.serverTime - Date.now());
+      const offset = result.serverTime - Date.now();
+      clockOffsetRef.current = offset;
+      setClockOffset(offset);
       publish();
     } catch (error) {
       const text = meetingErrorText(error, '无法读取当前会议，请重试。');

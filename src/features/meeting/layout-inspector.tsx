@@ -359,10 +359,6 @@ export function UnifiedTypographyProperties({ layout, onChange, disabled }: Omit
   const summary = summarizeTypography(layout);
   return (
     <div className="layout-typography" role="group" aria-label="统一文字样式">
-      <div className="layout-typography-head">
-        <strong>统一文字样式</strong>
-        <span>作用于全部放映模块</span>
-      </div>
       <TypeControls size={summary.size} weight={summary.weight} color={summary.color} disabled={disabled}
         label="统一文字" onChange={(patch) => {
           onChange(unifyLayoutText(layout, {

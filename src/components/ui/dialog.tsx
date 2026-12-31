@@ -4,13 +4,14 @@ import { IconButton } from './controls.tsx';
 import './dialog.css';
 
 export function Dialog({
-  label, open, onDismiss, busy = false, wide = false, initialFocus = '[data-dialog-initial-focus]', children,
+  label, open, onDismiss, busy = false, wide = false, className = '', initialFocus = '[data-dialog-initial-focus]', children,
 }: {
   label: string;
   open: boolean;
   onDismiss: () => void;
   busy?: boolean;
   wide?: boolean;
+  className?: string;
   initialFocus?: string;
   children: ReactNode;
 }) {
@@ -26,7 +27,7 @@ export function Dialog({
   }, [open, initialFocus]);
 
   return (
-    <dialog ref={ref} className={wide ? 'ui-dialog ui-dialog-wide' : 'ui-dialog'} aria-label={label}
+    <dialog ref={ref} className={['ui-dialog', wide ? 'ui-dialog-wide' : '', className].filter(Boolean).join(' ')} aria-label={label}
       onCancel={(event) => { event.preventDefault(); if (!busy) onDismiss(); }}>
       <header className="ui-dialog-heading">
         <h2>{label}</h2>

@@ -41,32 +41,41 @@ export default function ArchivePage({ meetingAudioBusy }: { meetingAudioBusy: bo
   const activeCategory = archiveCategories.some(item => item.id === category) ? category : archiveCategories[0].id;
 
   return (
-    <>
-      <header className="topbar"><h2>档案库</h2></header>
-      <section className="category-page archive-page" aria-label="档案库">
-        <Tabs label="档案分类" items={archiveCategories} value={activeCategory} onChange={(next) => {
-          setCategory(next);
-          if (next === 'archive-students') setStudentsVisited(true);
-        }} />
-        <div className="category-content">
-          {archiveCategories.map((item) => (
-            <div
-              key={item.id}
-              id={`${item.id}-panel`}
-              role="tabpanel"
-              aria-labelledby={`${item.id}-tab`}
-              hidden={activeCategory !== item.id}
-              tabIndex={0}
-            >
-              {item.id === 'archive-students' ? studentsVisited && <StudentTable />
-                : activeCategory === item.id && (item.id === 'archive-meetings'
-                  ? <MeetingRecords meetingAudioBusy={meetingAudioBusy} />
-                  : item.id === 'archive-staff' ? <StaffAccountsSettings />
-                    : item.id === 'archive-learner' ? <LearnerRecords /> : <AssignmentRecords />)}
+    <section className="archive-page" aria-label="档案库">
+      <div className="archive-body">
+        <div className="archive-main">
+          <header className="shell-head archive-head">
+            <div className="shell-head-main">
+              <div className="shell-head-title"><h1>档案库</h1></div>
             </div>
-          ))}
+          </header>
+          <div className="category-content archive-content">
+            {archiveCategories.map((item) => (
+              <div
+                key={item.id}
+                id={`${item.id}-panel`}
+                role="tabpanel"
+                aria-labelledby={`${item.id}-tab`}
+                hidden={activeCategory !== item.id}
+                tabIndex={0}
+              >
+                {item.id === 'archive-students' ? studentsVisited && <StudentTable />
+                  : activeCategory === item.id && (item.id === 'archive-meetings'
+                    ? <MeetingRecords meetingAudioBusy={meetingAudioBusy} />
+                    : item.id === 'archive-staff' ? <StaffAccountsSettings />
+                      : item.id === 'archive-learner' ? <LearnerRecords /> : <AssignmentRecords />)}
+              </div>
+            ))}
+          </div>
         </div>
-      </section>
-    </>
+        <aside className="archive-side" aria-label="档案分类">
+          <div className="overview-head"><h2>档案分类</h2></div>
+          <Tabs label="档案分类" items={archiveCategories} value={activeCategory} onChange={(next) => {
+            setCategory(next);
+            if (next === 'archive-students') setStudentsVisited(true);
+          }} />
+        </aside>
+      </div>
+    </section>
   );
 }

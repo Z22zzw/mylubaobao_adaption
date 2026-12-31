@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, EmptyState, IconButton } from '../../components/ui/controls.tsx';
 import { Icon } from '../../components/ui/icon.tsx';
+import { SpeakerAvatar } from '../../components/ui/speaker-avatar.tsx';
+import { EntryShell } from '../auth/entry-shell.tsx';
+import { rememberSwitch } from '../auth/switch-notice.ts';
 import type { Asset } from '../../contracts/assets.ts';
 import type { Surface } from '../../contracts/layout.ts';
 import type { MeetingSnapshot } from '../../contracts/meeting.ts';
@@ -46,7 +49,43 @@ export default function StagePage({ onLogout, accountName }: { onLogout?: () => 
       </section>
     );
   }
+  // 待上课（draft）不进入放映：先停在等待页，控台开始上课后经同一份实时快照自动切入讲台。
+  if (snapshot.phase === 'draft') return <StageStandby onLogout={onLogout} accountName={accountName} />;
   return <StageView key={snapshot.id} session={session} snapshot={snapshot} onLogout={onLogout} accountName={accountName} />;
+}
+
+/**
+ * 讲台等待上课：课程未开始时只显示等待页，不放映、不弹麦克风/全屏引导。
+ * 主讲人 / 讲台配对会话可「切换身份」退出并回身份选择；管理员在讲台页则「返回控台」。
+ * 控台按下「上课」后，StagePage 的快照阶段变为 running，自动挂载放映画面。
+ */
+function StageStandby({ onLogout, accountName }: { onLogout?: () => void; accountName?: string }) {
+  const accountLabel = accountName ? `${accountName} · 主讲人` : '主讲人';
+  return (
+    <EntryShell label="讲台等待上课">
+      <div className="entry-view panel-form">
+        <h1>等待上课</h1>
+        <p className="entry-sub">管理员开始上课后，讲台会自动进入放映。</p>
+        <div className="standby-state"><i aria-hidden="true" /><span>等待中</span></div>
+        <div className="entry-account">
+          <span className="entry-account-avatar" aria-hidden="true"><SpeakerAvatar asset="student-7" /></span>
+          <span>{accountLabel}</span>
+        </div>
+        <div className="auth-actions">
+          {onLogout
+            ? (
+              <button type="button" className="btn admin-standby-action"
+                onClick={() => {
+                  rememberSwitch('speaker', `已退出${accountName ? '主讲人' : '讲台'}身份，可选择其他身份登录。`);
+                  onLogout();
+                }}>切换身份</button>
+            )
+            : <a className="btn admin-standby-action" href="#/admin">返回控台</a>}
+        </div>
+        <p className="auth-foot">控台按下「上课」后本页自动切到放映画面，无需在此操作。</p>
+      </div>
+    </EntryShell>
+  );
 }
 
 function StageView({ session, snapshot, onLogout, accountName }: {
@@ -257,6 +296,17 @@ function StageView({ session, snapshot, onLogout, accountName }: {
       .then(async () => { await meetingApi.setCoursePage(meetingId, next); })
       .catch(error => { console.error('[课件翻页] 同步控台失败', error); });
   }, []);
+  // 讲台操作音视频播放/暂停/定位：同样按顺序上报共享播放状态，控台与讲台的播放器按快照对齐。
+  const playbackSyncQueue = useRef<Promise<void>>(Promise.resolve());
+  const reportCoursePlayback = useCallback((playing: boolean, positionMs: number) => {
+    const current = latest.current;
+    const assetId = current.layouts[surface].activeCourseId;
+    if (!assetId || current.phase === 'ended' || current.phase === 'paused') return;
+    const meetingId = current.id;
+    playbackSyncQueue.current = playbackSyncQueue.current
+      .then(async () => { await meetingApi.setCoursePlayback(meetingId, { assetId, playing, positionMs }); })
+      .catch(error => { console.error('[课件播放] 同步控台失败', error); });
+  }, []);
   // 课件页预览句柄保持稳定引用：无关的讲台风渲染不再让 PDF/Word 镜像重跑 effect。
   const directorCoursePage = useMemo(() => ({
     page: snapshot.coursePage.page, revision: snapshot.coursePage.revision,
@@ -290,7 +340,8 @@ function StageView({ session, snapshot, onLogout, accountName }: {
               remainingMs={remainingMs} overtimeMs={overtimeMs} breakRemainingMs={breakRemainingMs} interactionMetrics={metrics}
               danmakuPlayback={danmakuPlayback} captions={captions} qrUrl={entrySetup.activeQrUrl}
               phase={phase} videoFollow={videoFollow} scene={snapshot.stageScene}
-              pagePreview={stagePagePreview} />
+              pagePreview={stagePagePreview} coursePlayback={snapshot.coursePlayback}
+              clockOffset={session.clockOffset} onCoursePlayback={reportCoursePlayback} />
           </div>
         </div>
         {deviceOpen && (

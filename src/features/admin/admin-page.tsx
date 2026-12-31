@@ -39,10 +39,10 @@ const narrowScreen = '(max-width: 899px)'
 type PanelTab = 'live' | 'interact' | 'work'
 
 const panelTabs = [
-  { value: 'live', label: '现场' },
-  { value: 'interact', label: '互动' },
-  { value: 'work', label: '作业' },
-] as const satisfies readonly { value: PanelTab; label: string }[]
+  { value: 'live', label: '现场', icon: 'layers' },
+  { value: 'interact', label: '互动', icon: 'message' },
+  { value: 'work', label: '作业', icon: 'grid' },
+] as const satisfies readonly { value: PanelTab; label: string; icon: IconName }[]
 
 const sceneOptions: readonly { value: StageScene; icon: IconName }[] = [
   { value: 'layout', icon: 'layers' },
@@ -52,13 +52,6 @@ const sceneOptions: readonly { value: StageScene; icon: IconName }[] = [
   { value: 'work', icon: 'grid' },
   { value: 'break', icon: 'pause' },
 ]
-
-const phaseLabels: Record<MeetingSnapshot['phase'], string> = {
-  draft: '待上课',
-  running: '上课中',
-  paused: '课间休息',
-  ended: '已结束',
-}
 
 type PageProps = {
   inspectorWidth: number
@@ -368,8 +361,11 @@ function AdminEditor({ inspectorWidth, onInspectorWidthChange, session, snapshot
 
   function confirmRemoveCourse() {
     if (!courseToRemove || commandDisabled || phase === 'ended') return
-    void send({ action: 'remove-course', assetId: courseToRemove.id })
+    const assetId = courseToRemove.id
     closeActionDialog()
+    void send({ action: 'remove-course', assetId }).then(result => {
+      if (result) void refreshAssets()
+    })
   }
 
   // 控台不采音：会议进程只切服务端状态，录音与字幕采集由讲台自己收尾。
@@ -492,6 +488,21 @@ function AdminEditor({ inspectorWidth, onInspectorWidthChange, session, snapshot
   const mainAction = phase === 'running' ? 'pause' : phase === 'paused' ? 'resume' : 'start'
   const mainLabel = phase === 'ended' ? '课程已结束' : meetingLifecycleActions[mainAction].label
   const endCourseDisabled = commandDisabled || phase === 'draft' || !isMeetingActionAllowed('exit', phase)
+  // 课程主控：右栏「本场设置」下第一块，与下方现场分组同一套滑块语言，但独立成块、间距更大。
+  const master = (
+    <div className="console-master" role="group" aria-label="课堂主控">
+      <button type="button" className="console-master-end" disabled={endCourseDisabled}
+        title={phase === 'draft' ? '尚未上课' : undefined}
+        onClick={() => { if (phase === 'ended') void runLifecycle('exit'); else openEndDialog() }}>
+        {phase === 'ended' ? '开始新课程' : meetingLifecycleActions.exit.label}
+      </button>
+      <button type="button" className="console-master-main" disabled={commandDisabled || !isMeetingActionAllowed(mainAction, phase)}
+        onClick={() => void runLifecycle(mainAction)}>
+        {phase !== 'ended' && <Icon name={phase === 'running' ? 'pause' : 'play'} />}
+        <span>{mainLabel}</span>
+      </button>
+    </div>
+  )
   const feedback = (!session.online || notice || lifecycleError || session.failure) && (
     <div className="meeting-inspector-feedback">
       {!session.online && <span role="status">网络已断开，恢复后会自动补发未完成的操作。</span>}
@@ -508,28 +519,15 @@ function AdminEditor({ inspectorWidth, onInspectorWidthChange, session, snapshot
   return (
     <section className={narrow ? 'meeting-page admin-page meeting-page--narrow' : 'meeting-page admin-page'} ref={page}
       aria-label="控台" style={{ '--meeting-inspector-width': width + 'px' } as CSSProperties}>
-      <header className="meeting-header">
-        <div className="meeting-header-left">
-          <h1 className="meeting-header-title">控台</h1>
-          <span className={visiblePhase === 'running' ? 'chip live' : 'chip'}>
-            {visiblePhase === 'running' && <i />}{phaseLabels[visiblePhase]}
-          </span>
-          {narrow && <IconButton icon="panel" label="显示控台面板" aria-haspopup="dialog" aria-expanded={inspectorOpen}
-            onClick={() => setInspectorOpen(true)} />}
-        </div>
-        <div className="meeting-actions" role="group" aria-label="课堂操作">
-          <Button className="ghost" disabled={endCourseDisabled}
-            title={phase === 'draft' ? '尚未上课' : undefined}
-            onClick={() => { if (phase === 'ended') void runLifecycle('exit'); else openEndDialog() }}>
-            {phase === 'ended' ? '开始新课程' : meetingLifecycleActions.exit.label}</Button>
-          <Button icon={phase === 'ended' ? undefined : phase === 'running' ? 'pause' : 'play'}
-            variant="primary" disabled={commandDisabled || !isMeetingActionAllowed(mainAction, phase)}
-            onClick={() => void runLifecycle(mainAction)}>{mainLabel}</Button>
-        </div>
-      </header>
-      {narrow && !inspectorOpen && feedback}
       <div className="meeting-editor">
         <div className="meeting-editor-center admin-monitor">
+          {narrow && (
+            <header className="admin-head admin-head--narrow">
+              <IconButton icon="panel" label="显示控台面板" aria-haspopup="dialog" aria-expanded={inspectorOpen}
+                onClick={() => setInspectorOpen(true)} />
+            </header>
+          )}
+          {narrow && !inspectorOpen && feedback}
           <div className="admin-monitor-bar">
             <div className="admin-monitor-status">
               <span className="admin-monitor-title">讲台</span>
@@ -575,7 +573,12 @@ function AdminEditor({ inspectorWidth, onInspectorWidthChange, session, snapshot
                 onEditText: canvasEditText,
                 onOverrideText: canvasOverrideText,
               } : {})}
-              pagePreview={monitorPagePreview} />
+              pagePreview={monitorPagePreview} coursePlayback={snapshot.coursePlayback}
+              clockOffset={session.clockOffset}
+              onCoursePlayback={(playing, positionMs) => {
+                const assetId = layout.activeCourseId
+                if (assetId) void send({ action: 'course-playback', assetId, playing, positionMs })
+              }} />
           </div>
           <AdminCourseStrip assets={assets} layout={layout} coursePage={snapshot.coursePage}
             disabled={layoutDisabled} uploading={uploading} uploadPercent={uploadPercent} loadError={assetError}
@@ -588,20 +591,31 @@ function AdminEditor({ inspectorWidth, onInspectorWidthChange, session, snapshot
         {narrow ? (
           <Drawer label="控台面板" open={inspectorOpen} onClose={() => setInspectorOpen(false)} className="meeting-inspector-drawer">
             <div className="meeting-inspector admin-inspector">
+              <div className="overview-head"><h2>本场设置</h2></div>
+              {master}
               {inspectorOpen && feedback}
               {panel}
             </div>
           </Drawer>
         ) : (
           <>
-            <ResizablePane className="meeting-inspector-divider" label="调整控台面板宽度" min={inspectorMin}
-              max={maxWidth} value={width} direction="left" onResize={(next) => setResizingWidth(next === preferredWidth ? null : next)}
-              onResizeCancel={() => setResizingWidth(null)} onResizeEnd={(next) => {
+            <ResizablePane className="meeting-inspector-divider" label="调整控台面板宽度"
+              min={inspectorMin}
+              max={maxWidth}
+              value={width} direction="left"
+              onResize={(next) => setResizingWidth(next === preferredWidth ? null : next)}
+              onResizeCancel={() => setResizingWidth(null)}
+              onResizeEnd={(next) => {
                 setResizingWidth(null)
                 const savedWidth = Math.round(next)
                 if (savedWidth !== preferredWidth) onInspectorWidthChange(savedWidth)
               }} />
-            <aside className="meeting-inspector admin-inspector" aria-label="控台面板">{feedback}{panel}</aside>
+            <aside className="meeting-inspector admin-inspector" aria-label="控台面板">
+              <div className="overview-head"><h2>本场设置</h2></div>
+              {master}
+              {feedback}
+              {panel}
+            </aside>
           </>
         )}
       </div>

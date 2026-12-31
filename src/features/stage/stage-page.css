@@ -27,6 +27,8 @@
   color: var(--t1);
 }
 
+/* 讲台等待上课的视图（draft）由入口壳 EntryShell 承担，样式见 features/auth/entry-shell.css。 */
+
 .stage-dialog {
   display: block;
   position: relative;
@@ -76,12 +78,12 @@
   z-index: 12;
   display: grid;
   gap: 10px;
-  width: min(300px, calc(100vw - 24px));
+  width: min(var(--side-width, 316px), calc(100vw - 24px));
   max-height: calc(100vh - 24px);
   overflow: auto;
   padding: 14px;
   border: 1px solid var(--line);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-xl);
   background: var(--surface);
   color: var(--t1);
   box-shadow: var(--shadow-pop);
@@ -93,7 +95,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
 }
 

@@ -1,5 +1,6 @@
 import { setupAdmin } from './participant-admin.js';
 import { setupClasswork } from './participant-classwork.js';
+import { setupQuestionnaire } from './participant-questionnaire.js';
 import { setupCaptions } from './participant-captions.js';
 import { setupCourse } from './participant-course.js';
 import { setupLearner } from './participant-learner.js';
@@ -58,6 +59,10 @@ const homeLiveUnread = document.getElementById('home-live-unread');
 const homeBotPreview = document.getElementById('home-bot-preview');
 const homeBotList = document.getElementById('home-bot-list');
 const mineClasswork = document.getElementById('mine-classwork');
+const mineQuestionnaire = document.getElementById('mine-questionnaire');
+const questionnaireEntryEl = document.getElementById('questionnaire-open');
+const questionnaireOpenHint = document.getElementById('questionnaire-open-hint');
+const questionnaireOpenBadge = document.getElementById('questionnaire-open-badge');
 const mineLearner = document.getElementById('mine-learner');
 const mineMinutes = document.getElementById('mine-minutes');
 const mineEmpty = document.getElementById('mine-empty');
@@ -168,6 +173,8 @@ const deskOvLiveTime = document.getElementById('desk-ov-live-time');
 const deskOvLiveBadge = document.getElementById('desk-ov-live-badge');
 const deskOvClasswork = document.getElementById('desk-ov-classwork');
 const deskOvClassworkBadge = document.getElementById('desk-ov-classwork-badge');
+const deskOvQuestionnaire = document.getElementById('desk-ov-questionnaire');
+const deskOvQuestionnaireBadge = document.getElementById('desk-ov-questionnaire-badge');
 const deskOvMinutesItem = document.getElementById('desk-ov-minutes-item');
 const deskOvMine = document.getElementById('desk-ov-mine');
 const deskClassworkBadge = document.getElementById('classwork-open-badge');
@@ -1628,18 +1635,20 @@ function renderMineMessages() {
 function renderMineEntries() {
   const connected = connection === 'live' && !!meeting;
   const showClasswork = connected && !!classworkTrigger && !classworkTrigger.hidden;
+  const showQuestionnaire = connected && !!questionnaireTrigger && !questionnaireTrigger.hidden;
   const showLearner = connected && !!learnerEntryEl && !learnerEntryEl.hidden;
   const showMinutes = connected && minutesEnabled;
   if (mineClasswork) mineClasswork.hidden = !showClasswork;
+  if (mineQuestionnaire) mineQuestionnaire.hidden = !showQuestionnaire;
   if (mineLearner) mineLearner.hidden = !showLearner;
   if (mineMinutes) mineMinutes.hidden = !showMinutes;
-  if (mineEmpty) mineEmpty.hidden = showClasswork || showLearner || showMinutes;
+  if (mineEmpty) mineEmpty.hidden = showClasswork || showQuestionnaire || showLearner || showMinutes;
+  renderMineMessages();
   if (mineFootnote) {
     mineFootnote.textContent = profile?.name?.trim() || boundStudent
       ? '名单由主持人从档案库导入'
       : (studentOptions.length ? '在「选择身份」里找到你的名字即可加入课堂' : '名单由主持人从档案库导入');
   }
-  renderMineMessages();
 }
 
 let gateError = '';
@@ -1927,6 +1936,17 @@ function renderDeskChrome() {
     deskOvClassworkBadge.hidden = !pending;
     if (pending) deskOvClassworkBadge.textContent = pending;
   }
+  const questionnaireAvailable = !!questionnaireEntryEl && !questionnaireEntryEl.hidden;
+  if (deskOvQuestionnaire) {
+    deskOvQuestionnaire.textContent = questionnaireAvailable
+      ? (questionnaireOpenHint?.textContent || '查看并填写本场问卷') : '本场暂无问卷';
+  }
+  if (deskOvQuestionnaireBadge) {
+    const pending = questionnaireAvailable && questionnaireOpenBadge && !questionnaireOpenBadge.hidden
+      ? questionnaireOpenBadge.textContent.trim() : '';
+    deskOvQuestionnaireBadge.hidden = !pending;
+    if (pending) deskOvQuestionnaireBadge.textContent = pending;
+  }
   if (deskOvMinutesItem) deskOvMinutesItem.hidden = !minutesEnabled;
   if (deskOvMine) {
     const count = myMessages.filter(entry => entry && typeof entry.text === 'string' && entry.text.trim()).length;
@@ -2053,6 +2073,9 @@ function closeEntry(message = '会议已结束或互动入口已关闭。请向�
   classwork.revoke();
   classworkTrigger.hidden = true;
   closeClasswork();
+  questionnaire.revoke();
+  questionnaireTrigger.hidden = true;
+  closeQuestionnaire();
   captions.revoke();
   course.revoke();
   studyCourse.revoke();
@@ -2203,6 +2226,7 @@ function captureBefore() {
     beforeTranscriptRevoke: transcriptDrawer.version,
     beforeFrequentRevoke: frequentDrawer.version,
     beforeClasswork: classwork.version,
+    beforeQuestionnaire: questionnaire.version,
     beforeAdmin: admin.version,
     beforeCaptionRevoke: captions.version,
     beforeCourseRevoke: course.version,
@@ -2214,7 +2238,7 @@ function captureBefore() {
 /** 应用一份 /state（轮询或实时推送）返回的状态。 */
 function applyState(result, before) {
   const { beforeSend, beforeMinutesRevoke, beforeTranscriptRevoke, beforeFrequentRevoke,
-    beforeClasswork, beforeAdmin, beforeCaptionRevoke, beforeCourseRevoke, beforeStudyRevoke, beforeLearnerRevoke } = before;
+    beforeClasswork, beforeQuestionnaire, beforeAdmin, beforeCaptionRevoke, beforeCourseRevoke, beforeStudyRevoke, beforeLearnerRevoke } = before;
   if (connection === 'closed') return;
   if (!result.minutesSidebar) clearMinutesSidebar();
   if (!result.transcriptSidebar && !transcriptDrawer.trigger.hidden) transcriptDrawer.revoke();
@@ -2256,6 +2280,10 @@ function applyState(result, before) {
   if (classworkTrigger.hidden) closeClasswork();
   if (beforeAdmin === admin.version && adminTrigger.hidden) closeAdmin();
   if (beforeClasswork === classwork.version) classwork.apply(result.classwork, meeting.phase);
+  const qState = result.questionnaire;
+  questionnaireTrigger.hidden = !qState || (qState.bound === true && qState.items.length === 0);
+  if (questionnaireTrigger.hidden) closeQuestionnaire();
+  if (beforeQuestionnaire === questionnaire.version) questionnaire.apply(qState, meeting.phase);
   if (beforeLearnerRevoke === learner.version && !document.hidden && navigator.onLine) {
     // 学习生卡片只在服务端确认可填（已绑定学生且本场开放）时出现。
     learner.apply(result.learnerProfile === true, result.learnerSidebar, meeting.phase, result.learnerProfile === true);
@@ -2315,6 +2343,9 @@ async function refresh() {
       classwork.revoke();
       classworkTrigger.hidden = true;
       closeClasswork();
+      questionnaire.revoke();
+      questionnaireTrigger.hidden = true;
+      closeQuestionnaire();
       admin.revoke();
       adminTrigger.hidden = true;
       closeAdmin();
@@ -2389,6 +2420,7 @@ function pauseObserved() {
   submission += 1;
   meeting = { ...meeting, phase: 'paused' };
   classwork.pause();
+  questionnaire.pause();
   learner.pause();
   render();
 }
@@ -2459,6 +2491,7 @@ async function sendComposer(event, composer) {
       frequentDrawer.revoke();
       studentProfileDrawer.revoke();
       classwork.revoke();
+      questionnaire.revoke();
       captions.revoke();
       course.revoke();
       learner.suspend();
@@ -2608,13 +2641,31 @@ transcriptNext.addEventListener('click', () => void loadTranscriptPage(transcrip
 frequentPrevious.addEventListener('click', () => void loadFrequentPage(frequentOffset - frequentPageSize));
 frequentNext.addEventListener('click', () => void loadFrequentPage(frequentOffset + frequentPageSize));
 
-const classwork = setupClasswork({
-  saved: saved.classwork, remember, request, messageId, closeEntry, onPaused: pauseObserved, refresh,
-  openPanel: () => openClasswork(), RequestError, uuidPattern,
-});
 const classworkTrigger = document.getElementById('classwork-open');
 const classworkDialog = document.getElementById('classwork-sidebar');
 const classworkCloseButton = document.getElementById('classwork-close');
+const questionnaireTrigger = document.getElementById('questionnaire-open');
+const questionnaireDialog = document.getElementById('questionnaire-sidebar');
+const questionnaireCloseButton = document.getElementById('questionnaire-close');
+const tabClassBadge = document.getElementById('tab-class-badge');
+let classworkTabPending = 0;
+let questionnaireTabPending = 0;
+
+// 课堂 Tab 角标 = 待提交作业数 + 待填写问卷数（合并显示；由两侧 flush 回调共同重绘）。
+function paintClassTabBadge() {
+  if (!tabClassBadge) return;
+  const classworkOn = !!classworkTrigger && !classworkTrigger.hidden;
+  const questionnaireOn = !!questionnaireTrigger && !questionnaireTrigger.hidden;
+  const total = (classworkOn ? classworkTabPending : 0) + (questionnaireOn ? questionnaireTabPending : 0);
+  tabClassBadge.textContent = total ? String(total) : '';
+  tabClassBadge.hidden = total === 0;
+}
+
+const classwork = setupClasswork({
+  saved: saved.classwork, remember, request, messageId, closeEntry, onPaused: pauseObserved, refresh,
+  openPanel: () => openClasswork(), RequestError, uuidPattern,
+  onTabBadge: count => { classworkTabPending = count; paintClassTabBadge(); },
+});
 
 function openClasswork() {
   if (classworkTrigger.hidden || classworkDialog.open) return;
@@ -2634,6 +2685,34 @@ classworkDialog.addEventListener('click', event => {
   if (event.target !== classworkDialog) return;
   const rect = classworkDialog.getBoundingClientRect();
   if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closeClasswork();
+});
+
+const questionnaire = setupQuestionnaire({
+  request, closeEntry, refresh, RequestError, uuidPattern,
+  onPending: count => { questionnaireTabPending = count; paintClassTabBadge(); },
+  onOpen: () => openQuestionnaire(),
+  onClose: () => closeQuestionnaire(),
+});
+
+function openQuestionnaire() {
+  if (!questionnaireTrigger || questionnaireTrigger.hidden || questionnaireDialog.open) return;
+  questionnaireDialog.showModal();
+  questionnaireCloseButton.focus({ preventScroll: true });
+  questionnaire.open();
+}
+
+function closeQuestionnaire() {
+  if (!questionnaireDialog || !questionnaireDialog.open) return;
+  closeFullPanel(questionnaireDialog, () => questionnaireTrigger.focus({ preventScroll: true }));
+}
+
+questionnaireTrigger.addEventListener('click', openQuestionnaire);
+questionnaireCloseButton.addEventListener('click', closeQuestionnaire);
+questionnaireDialog.addEventListener('cancel', event => { event.preventDefault(); closeQuestionnaire(); });
+questionnaireDialog.addEventListener('click', event => {
+  if (event.target !== questionnaireDialog) return;
+  const rect = questionnaireDialog.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closeQuestionnaire();
 });
 
 const admin = setupAdmin({ request, closeEntry, refresh, onPaused: pauseObserved, RequestError });
@@ -2692,6 +2771,7 @@ window.addEventListener('pagehide', () => {
   frequentDrawer.revoke(false);
   studentProfileDrawer.revoke(false);
   classwork.revoke(false);
+  questionnaire.revoke(false);
   captions.revoke();
   course.revoke(false);
   studyCourse.revoke();
@@ -2709,6 +2789,7 @@ window.addEventListener('hashchange', () => {
   frequentDrawer.revoke(false);
   studentProfileDrawer.revoke(false);
   classwork.revoke(false);
+  questionnaire.revoke(false);
   captions.revoke();
   course.revoke(false);
   learner.revoke(false);
@@ -2851,7 +2932,7 @@ function bannerMessage() {
 }
 
 function syncTabs() {
-  const classVisible = [classworkEntryEl, learnerEntryEl, adminEntryEl].some(el => el && !el.hidden);
+  const classVisible = [classworkEntryEl, questionnaireEntryEl, learnerEntryEl, adminEntryEl].some(el => el && !el.hidden);
   const minutesVisible = minutesEnabled || transcriptEnabled;
   setTabHidden('minutes', !minutesVisible);
   setTabHidden('class', !classVisible);
@@ -3636,6 +3717,9 @@ if (deskOverview) {
     if (go === 'classwork') {
       if (classworkTrigger && !classworkTrigger.hidden) classworkTrigger.click();
       else selectTab('class');
+    } else if (go === 'questionnaire') {
+      if (questionnaireTrigger && !questionnaireTrigger.hidden) questionnaireTrigger.click();
+      else selectTab('class');
     } else if (go === 'live' || go === 'minutes' || go === 'mine') {
       selectTab(go);
     }
@@ -3647,6 +3731,11 @@ if (roomBack) roomBack.addEventListener('click', () => closeRoom());
 if (mineClasswork) {
   mineClasswork.addEventListener('click', () => {
     if (classworkTrigger && !classworkTrigger.hidden) classworkTrigger.click();
+  });
+}
+if (mineQuestionnaire) {
+  mineQuestionnaire.addEventListener('click', () => {
+    if (questionnaireTrigger && !questionnaireTrigger.hidden) questionnaireTrigger.click();
   });
 }
 if (mineLearner) {

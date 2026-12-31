@@ -6,6 +6,21 @@ const page = readFileSync(new URL('./stage-page.tsx', import.meta.url), 'utf8');
 const css = readFileSync(new URL('./stage-page.css', import.meta.url), 'utf8');
 const guide = readFileSync(new URL('./stage-guide.tsx', import.meta.url), 'utf8');
 
+test('讲台待上课停在等待页：不进入放映、不弹引导，开课后自动接入', () => {
+  assert.match(page, /if \(snapshot\.phase === 'draft'\) return <StageStandby onLogout=\{onLogout\} accountName=\{accountName\} \/>;/,
+    '待上课阶段在放映之前分流到等待页');
+  assert.ok(page.includes('<EntryShell label="讲台等待上课">'), '等待页并入入口壳（同一画布同一只鲁宝宝）');
+  assert.ok(page.includes('等待上课'), '等待页标题');
+  assert.ok(page.includes('管理员开始上课后，讲台会自动进入放映。'), '等待页说明');
+  assert.ok(page.includes('className="standby-state"') && page.includes('<span>等待中</span>'), '等待点 + 等待中');
+  assert.ok(page.includes('<SpeakerAvatar asset="student-7" />'), '账号行复用主讲人头像');
+  assert.match(page, /onClick=\{\(\) => \{[\s\S]*?rememberSwitch\('speaker'[\s\S]*?onLogout\(\);[\s\S]*?\}\}>切换身份<\/button>/, '主讲人/配对讲台可切换身份');
+  assert.match(page, /className="btn admin-standby-action" href="#\/admin">返回控台<\/a>/, '管理员从讲台返回控台');
+  assert.ok(!css.includes('.stage-page--standby') && !css.includes('stage-standby'), '旧等待页样式已清理，等待页样式统一在入口壳');
+  // 等待页在 StageView 之外，不挂载录音/引导，不出现旧 .stage-wait 气泡。
+  assert.ok(!page.includes('stage-wait'), '不沿用旧等待提示气泡');
+});
+
 test('讲台真实讲课画面不再有悬浮提示气泡（语音唤醒、未选麦/转写异常、全屏失败、等待上课）', () => {
   for (const className of ['stage-wake-status', 'stage-voice-status', 'stage-error', 'stage-wait']) {
     assert.ok(!page.includes(`className="${className}"`), `讲台不再渲染 .${className}`);

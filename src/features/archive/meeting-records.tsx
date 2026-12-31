@@ -469,10 +469,10 @@ function MeetingArchiveDetails({ record, meetingAudioBusy, onBack, onRemoved }: 
             <h2>会议信息</h2>
             <MeetingFacts record={meeting} />
           </section>
-          <PlaybackMaterials key={meeting.id} meetingId={meeting.id} recording={detail.recording}
+          <PlaybackMaterials key={`playback-${meeting.id}`} meetingId={meeting.id} recording={detail.recording}
             timeline={detail.playbackTimeline} transcript={detail.transcript} />
           {detail.minutes && <MinutesMaterial minutes={detail.minutes} />}
-          <ArchivedQuestions key={meeting.id} meetingId={meeting.id} />
+          <ArchivedQuestions key={`questions-${meeting.id}`} meetingId={meeting.id} />
           <section className="card">
             <h2>引用的课件和背景</h2>
             {detail.assets.length ? (

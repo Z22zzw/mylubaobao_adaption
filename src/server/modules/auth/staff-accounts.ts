@@ -217,6 +217,9 @@ export function staffAllowedRoute(method: string, pathname: string): boolean {
     if (/^\/api\/(?:assignment-roster|assignment-stream|learner-roster|learner-stream)(?:\/[^/]+)?$/.test(pathname)) return true;
     if (pathname === '/api/assignments' || pathname === '/api/assignments/options' || /^\/api\/assignments\/[^/]+$/.test(pathname)) return true;
     if (pathname === '/api/meetings') return true;
+    // 问卷调查只读查阅与导出（写接口仍仅管理员）。
+    if (/^\/api\/meetings\/[^/]+\/questionnaires$/.test(pathname)) return true;
+    if (/^\/api\/questionnaires\/[^/]+\/(?:results|export)$/.test(pathname)) return true;
     // 会议档案里的「原始提问」只读列表；只放行具体已归档会议，不放 interaction 其他读写接口。
     const archivedQuestions = /^\/api\/meetings\/([^/]+)\/interaction\/questions$/.exec(pathname);
     if (archivedQuestions && archivedQuestions[1] !== 'current') return true;
@@ -224,7 +227,8 @@ export function staffAllowedRoute(method: string, pathname: string): boolean {
     return !!meeting && meeting[1] !== 'current';
   }
   if (method === 'HEAD') {
-    return /^\/api\/meetings\/[^/]+\/(?:export|recording\/audio)$/.test(pathname);
+    return /^\/api\/meetings\/[^/]+\/(?:export|recording\/audio)$/.test(pathname)
+      || /^\/api\/questionnaires\/[^/]+\/export$/.test(pathname);
   }
   if (method === 'PATCH') {
     return pathname === '/api/settings/preferences'

@@ -1,8 +1,10 @@
 import { memo, useEffect, useState } from 'react';
 import type { Asset } from '../../contracts/assets.ts';
-import type { MeetingPhase } from '../../contracts/meeting.ts';
+import type { CoursePlaybackState, MeetingPhase } from '../../contracts/meeting.ts';
 import { assetContentUrl } from './meeting-api.ts';
 import { CourseVideo, type VideoFollowScope } from './course-video.tsx';
+import { CourseAudio } from './course-audio.tsx';
+import type { CourseMediaCommand } from './course-media-player.tsx';
 import { CoursePages, type PagePreview } from './course-pdf.tsx';
 import { CoursePpt } from './course-ppt.tsx';
 import { CourseH5 } from './course-h5.tsx';
@@ -24,22 +26,28 @@ function TextPreview({ url }: { url: string }) {
 }
 
 // 画布每秒按秒级时钟重渲染时，课件区域 props 稳定则直接跳过，不重复走图片/PPT/页面组件。
-export const CoursePreview = memo(function CoursePreview({ asset, id, interactive, videoFollow, pagePreview, phase, aspect }: {
+export const CoursePreview = memo(function CoursePreview({ asset, id, interactive, videoFollow, pagePreview, phase, aspect, playback, clockOffset, onPlayback }: {
   asset?: Asset; id: string | null; interactive: boolean; videoFollow?: VideoFollowScope;
   pagePreview?: PagePreview; phase?: MeetingPhase; aspect?: number;
+  playback?: CoursePlaybackState | null; clockOffset?: number; onPlayback?: CourseMediaCommand;
 }) {
   const [failed, setFailed] = useState(false);
   if (!id) return interactive ? null : <div className="canvas-module-placeholder">请选择并启用课件</div>;
   if (!asset?.available || failed) return <div className="canvas-module-placeholder">课件不可读取</div>;
   const url = assetContentUrl(id, asset.checksum);
+  // 结束态不再写入共享播放状态：音视频回退为本地原生控件，其余类型不受影响。
+  const mediaCommand = phase === 'ended' ? undefined : onPlayback;
   switch (asset.kind) {
     case 'image': return <img className="course-media" src={url} alt={asset.name} draggable={false} onError={() => setFailed(true)} />;
     case 'video': return <CourseVideo id={id} name={asset.name} interactive={interactive} follow={videoFollow} phase={phase}
-      onError={() => setFailed(true)} />;
-    case 'audio': return <div className="course-audio"><div className="course-audio-label">{asset.name}</div>
-      <audio className="course-media" src={url} controls playsInline onError={() => setFailed(true)}>
-        当前浏览器无法播放音频
-      </audio></div>;
+      playback={playback} clockOffset={clockOffset} onCommand={mediaCommand} onError={() => setFailed(true)} />;
+    case 'audio': return mediaCommand
+      ? <CourseAudio id={id} name={asset.name} phase={phase} playback={playback} clockOffset={clockOffset}
+          onCommand={mediaCommand} onError={() => setFailed(true)} />
+      : <div className="course-audio"><div className="course-audio-label">{asset.name}</div>
+        <audio className="course-media" src={url} controls playsInline onError={() => setFailed(true)}>
+          当前浏览器无法播放音频
+        </audio></div>;
     case 'pdf': return pagePreview ? <CoursePages id={id} name={asset.name} {...pagePreview} aspect={aspect} />
       : <object className="course-media" data={url} type="application/pdf" aria-label={asset.name} tabIndex={interactive ? 0 : -1}>
         <div className="canvas-module-placeholder">当前浏览器无法预览 PDF</div>

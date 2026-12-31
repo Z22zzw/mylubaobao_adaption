@@ -214,9 +214,9 @@ export function AdminDirectorPanel({
 
       <details className="console-section console-details">
         <summary className="console-details-summary">
-          <Icon name="ratio" />
           <span>画布属性与排版</span>
           <small>画面比例 · 背景 · 排版模板</small>
+          <span className="console-details-chevron"><Icon name="chevron" /></span>
         </summary>
         <div className="console-details-body">
           <CanvasProperties surface="display" layout={layout} onChange={onChangeLayout}
@@ -229,12 +229,16 @@ export function AdminDirectorPanel({
         </div>
       </details>
 
-      <section className="console-section console-typography" aria-label="统一文字样式">
-        <div className="console-heading-row">
-          <h3 className="console-heading">统一文字样式</h3>
+      <details className="console-section console-details console-typography">
+        <summary className="console-details-summary">
+          <span>统一文字样式</span>
+          <small>作用于全部放映模块</small>
+          <span className="console-details-chevron"><Icon name="chevron" /></span>
+        </summary>
+        <div className="console-details-body">
+          <UnifiedTypographyProperties layout={layout} onChange={onChangeLayout} disabled={disabled} />
         </div>
-        <UnifiedTypographyProperties layout={layout} onChange={onChangeLayout} disabled={disabled} />
-      </section>
+      </details>
     </div>
   );
 }

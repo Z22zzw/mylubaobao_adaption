@@ -44,6 +44,16 @@ export const aiCapabilities = {
     baseUrl: `${tokenPlanHost}/compatible-mode/v1`,
     model: 'qwen3.8-flash',
   },
+  /**
+   * 问卷 AI 代写（场景 questionnaire.draft，只走 Token Plan）：
+   * 2026-12-31 用真实 Token Plan Key（sk-sp-）+ 3 个主题（6/6/5 题）实测（enable_thinking:false, max_tokens 2048）：
+   * qwen4-max 5.5–9.4s、3/3 合法 JSON、归一化后 6/6/5 题全部合格；qwen3.8-flash 5.0–6.2s、同样 3/3 合法 JSON。
+   * 两者均稳定；选推理更完整的 qwen4-max（超时上限 25s，见 questionnaire-ai.ts）。
+   */
+  questionnaire: {
+    baseUrl: `${tokenPlanHost}/compatible-mode/v1`,
+    model: 'qwen4-max',
+  },
   /** 语音合成：响应 output.audio.url，需下载后转成 WAV。 */
   tts: {
     endpoint: `${tokenPlanHost}/api/v1/services/audio/tts/SpeechSynthesizer`,

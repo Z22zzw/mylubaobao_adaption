@@ -73,6 +73,8 @@
   --entry-glow: rgba(37, 99, 235, 0.14);
   --entry-glow-soft: rgba(37, 99, 235, 0.07);
   --entry-ring: rgba(37, 99, 235, 0.1);
+  /* 入口身份胶囊：悬停 / 上次登录时整枚胶囊的浅蓝底（头像圆底不变） */
+  --pill-tint: #dce9ff;
 
   /* 间距与尺寸 */
   --space-1: 4px;
@@ -82,7 +84,15 @@
   --space-5: 24px;
   --space-6: 32px;
   --control-height: 34px;
-  --rail-width: 72px;
+  /* 统一壳布局（统一骨架 UI-UPGRADE-02）：只加布局尺寸，不改颜色 */
+  --shell-pad: 10px;
+  --shell-gap: 8px;
+  --nav-width: 196px;
+  --nav-compact: 72px;
+  --side-width: 316px;
+  --shell-radius: 16px;
+  /* 兼容别名 */
+  --rail-width: var(--nav-compact);
   --category-width: 172px;
 
   /* 字体阶梯（全站无衬线） */
@@ -154,6 +164,7 @@
   --entry-glow: rgba(22, 104, 220, 0.26);
   --entry-glow-soft: rgba(22, 104, 220, 0.12);
   --entry-ring: rgba(121, 169, 255, 0.1);
+  --pill-tint: #1b3157;
 
   color-scheme: dark;
 }

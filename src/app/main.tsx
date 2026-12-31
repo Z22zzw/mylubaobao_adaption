@@ -40,6 +40,32 @@ function Root() {
   const lastRole = useRef<ReturnType<typeof roleOf>>(null);
   // 上次选择的身份：从登录 / 配对 / 学生页返回身份首屏时用于恢复焦点。
   const lastChoice = useRef<EntryIdentity | null>(null);
+  const inApp = session?.authenticated === true && entered;
+
+  // 进入应用时给「进入前那条历史记录」打上 choose 标记，再压一条 app 记录：
+  // 浏览器「返回」落到 choose 标记即回身份选择页（可直接换身份），不会离开站点。
+  // 用历史 state 标记而不是比对 URL：应用内切页会改 hash，且讲台/教务会强制改写地址。
+  useEffect(() => {
+    if (!inApp) return;
+    if (window.history.state?.mylubaobaoEntry === 'app') return;
+    const href = window.location.href;
+    window.history.replaceState({ mylubaobaoEntry: 'choose' }, '', href);
+    window.history.pushState({ mylubaobaoEntry: 'app' }, '', href);
+  }, [inApp]);
+
+  useEffect(() => {
+    if (!entered) return;
+    function handlePop() {
+      if (window.history.state?.mylubaobaoEntry !== 'choose') return;
+      // 退到进入应用前的那条记录：回到身份选择页，保留登录态以便直接换其他身份；清掉路由 hash 避免下一身份落错页。
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      setEntered(false);
+      setEntry('choose');
+      setNotice('');
+    }
+    window.addEventListener('popstate', handlePop);
+    return () => window.removeEventListener('popstate', handlePop);
+  }, [entered]);
 
   useEffect(() => {
     let alive = true;

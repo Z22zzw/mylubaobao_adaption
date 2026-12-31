@@ -33,6 +33,8 @@ import {
   type ParticipantInvitation,
 } from './participant-core.ts';
 import { createVideoPlayback } from './video-playback.ts';
+import { registerParticipantQuestionnaireRoutes } from '../questionnaires/questionnaire-participant.ts';
+import type { QuestionnaireStore } from '../questionnaires/questionnaire-store.ts';
 
 type Store = ReturnType<typeof createInteractionStore>;
 export interface LanBinding extends InteractionInterface {
@@ -77,6 +79,7 @@ type Presentation = CourseView & {
   danmakuSpeeds?: (meetingId: string) => DanmakuSpeeds;
   layout?: (meetingId: string) => ParticipantLayout;
   classwork?: (meetingId: string) => Classwork;
+  questionnaire?: QuestionnaireStore;
   studentRoster?: () => ParticipantStudentOption[];
   isAdmin?: (studentId: string) => boolean;
   resolveStudent?: (studentId: string) => ParticipantStudentOption | null;
@@ -93,6 +96,7 @@ type ParticipantView = CourseView & {
   sendDanmaku: SendDanmaku;
   layout: () => ParticipantLayout;
   classwork?: Classwork;
+  questionnaire?: QuestionnaireStore;
   studentRoster?: () => ParticipantStudentOption[];
   isAdmin?: (studentId: string) => boolean;
   resolveStudent?: (studentId: string) => ParticipantStudentOption | null;
@@ -313,7 +317,8 @@ function createParticipantServer(binding: LanBinding, invitation: Invitation, st
       const minutesRevision = view.readMinutes?.()?.revision ?? 0;
       const { appearance, frequentSidebar, studentProfileSidebar, captionsEnabled, learnerSidebar,
         minutesSidebar, transcriptSidebar, mobileCourseId, displayCourseId, coursePage } = layout;
-      return `${phase}|${captionsEnabled}|${captionsRevision}|${minutesRevision}|${invitation.learnerEnabled}|` +
+      const questionnaireSignature = view.questionnaire?.signature(meetingId) ?? '';
+      return `${phase}|${captionsEnabled}|${captionsRevision}|${minutesRevision}|${invitation.learnerEnabled}|${questionnaireSignature}|` +
         `${displayCourseId ?? ''}|${coursePage ?? 1}|` +
         JSON.stringify([appearance, frequentSidebar, studentProfileSidebar, learnerSidebar, minutesSidebar, transcriptSidebar, mobileCourseId]);
     },
@@ -348,6 +353,7 @@ function createParticipantServer(binding: LanBinding, invitation: Invitation, st
         appearance: isBackgroundImage(background) ? appearance : { ...appearance, backgroundId: null },
         frequentSidebar,
         classwork: view.classwork?.status(identity.id) ?? null,
+        questionnaire: view.questionnaire ? view.questionnaire.participantState(id, identity.id, studentId ?? null) : null,
         studentProfileSidebar: view.readStudentProfile && studentId ? studentProfileSidebar : null,
         ...(captionsEnabled && view.readCaptions ? { captionsEnabled: true } : {}),
         ...(minutesSidebar ? { minutesSidebar } : {}),
@@ -506,6 +512,27 @@ function createParticipantServer(binding: LanBinding, invitation: Invitation, st
       classwork.withdraw(publicationId);
       const publications = classwork.publications();
       return { publication: publications[0] ?? null, publications };
+    });
+  }
+
+  if (view.questionnaire) {
+    registerParticipantQuestionnaireRoutes(app, {
+      store: view.questionnaire,
+      meetingId: () => id,
+      phase: () => meeting().phase,
+      authenticate: request => {
+        const identity = requireIdentity(request);
+        const studentId = view.classwork
+          ? view.classwork.boundStudentId(identity.id)
+          : identity.studentId ?? null;
+        const student = studentId ? view.resolveStudent?.(studentId) ?? null : null;
+        return {
+          participantId: identity.id,
+          studentId,
+          name: student?.name ?? identity.profile?.name ?? '',
+          className: student?.className ?? identity.profile?.className ?? '',
+        };
+      },
     });
   }
 
@@ -911,6 +938,7 @@ export function createLanInteraction(
           layout: () => presentation.layout?.(meetingId) ?? defaultParticipantLayout,
           backgroundAssets: presentation.backgroundAssets,
           classwork,
+          questionnaire: presentation.questionnaire,
           studentRoster: presentation.studentRoster,
           isAdmin: presentation.isAdmin,
           resolveStudent: presentation.resolveStudent,

@@ -50,6 +50,7 @@ test('讲台会话白名单：放行放映/采音/字幕上传，拒绝管理写
     ['GET', '/api/meetings/' + id + '/interaction/public-qr'],
     ['PATCH', '/api/meetings/' + id + '/interaction/video-playback'],
     ['PATCH', '/api/meetings/' + id + '/course-page'],
+    ['PATCH', '/api/meetings/' + id + '/course-playback'],
   ];
   for (const [method, path] of allowed) assert.equal(stageAllowedRoute(method, path), true, method + ' ' + path);
 

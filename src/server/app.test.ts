@@ -22,6 +22,8 @@ const path = '/api/settings/preferences';
 const initialPreferences = {
   theme: 'light',
   inspectorWidth: 316,
+  sidebarWidth: 196,
+  sidebarCollapsed: false,
 };
 const authProbePath = '/api/settings/preferences';
 
@@ -883,18 +885,22 @@ test('PATCH merges simultaneous changes to different preferences', async (t) => 
   for (const response of responses) assert.equal(response.statusCode, 200);
 
   const saved = await app.inject({ method: 'GET', url: path });
-  assert.deepEqual(saved.json(), Object.assign({}, ...patches));
+  assert.deepEqual(saved.json(), { ...initialPreferences, ...Object.assign({}, ...patches) });
 });
 
 test('PATCH rejects invalid or unknown fields without changing preferences', async (t) => {
   const app = memoryApp(t);
   for (const payload of [
     { theme: 'blue' },
-    { theme: 'dark', inspectorCollapsed: true },
     { inspectorWidth: 52 },
     { inspectorWidth: 481 },
     { inspectorWidth: '316' },
     { inspectorWidth: 316.5 },
+    { inspectorCollapsed: true },
+    { sidebarWidth: 71 },
+    { sidebarWidth: 241 },
+    { sidebarWidth: 196.5 },
+    { sidebarCollapsed: 1 },
     { navWidth: 200 },
     { navCollapsed: true },
     { historyWidth: 240 },

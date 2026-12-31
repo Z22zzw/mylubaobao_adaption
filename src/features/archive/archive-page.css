@@ -378,3 +378,129 @@
   padding-right: 4px; scrollbar-width: thin;
 }
 .archive-caption-toggle { display: flex; justify-content: center; margin-top: var(--space-2); }
+
+/* ============ 统一壳 P3：档案库（中栏 PageHead + 内容；右栏 316 档案分类；<1080 退化为顶部横排） ============ */
+.archive-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--page);
+}
+
+.archive-page > .archive-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.archive-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.archive-head {
+  flex: none;
+  padding: 18px 20px 10px;
+}
+
+.archive-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.archive-content {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px 16px 20px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+/* 右栏：档案分类（与「本场设置」「本场速览」同一行语法） */
+.archive-side {
+  display: flex;
+  flex: 0 0 var(--side-width);
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 14px 16px;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.archive-side > .overview-head { padding: 16px 6px 6px; }
+
+.archive-side > .overview-head h2 { font-size: 15px; line-height: 1.3; font-weight: 600; }
+
+.archive-side .category-nav {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  align-content: stretch;
+  gap: 2px;
+  width: 100%;
+  padding-top: 4px;
+}
+
+.archive-side .category-tab {
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.archive-side .category-tab:hover { background: var(--surface-2); }
+.archive-side .category-tab[aria-selected='true'] { background: var(--blue-soft); color: var(--blue-text); font-weight: 600; }
+
+@media (max-width: 1079px) {
+  .archive-body { flex-direction: column-reverse; }
+
+  .archive-side {
+    flex: none;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line-2);
+    border-radius: 0;
+  }
+
+  .archive-side > .overview-head { display: none; }
+
+  .archive-side .category-nav {
+    flex-direction: row;
+    width: max-content;
+    padding-top: 0;
+  }
+
+  .archive-side .category-tab {
+    width: auto;
+    height: 34px;
+    padding: 0 12px;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 650px) {
+  .archive-head { padding: 12px 14px 6px; }
+  .archive-content { padding: 2px 12px 16px; }
+}

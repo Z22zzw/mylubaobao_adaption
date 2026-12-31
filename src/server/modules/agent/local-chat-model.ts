@@ -293,7 +293,7 @@ export async function* streamLocalChat(
 
 export async function* streamQianwenChat(
   provider: ProviderConfiguration, messages: ModelChatMessage[], signal: AbortSignal,
-  { credential, requireComplete = false }: { credential: string | undefined; requireComplete?: boolean },
+  { credential, requireComplete = false, maxTokens }: { credential: string | undefined; requireComplete?: boolean; maxTokens?: number },
 ): AsyncGenerator<string> {
   validateQianwenChatProvider(provider, credential);
   if (messages.some(({ content }) => typeof content !== 'string')) {
@@ -301,20 +301,22 @@ export async function* streamQianwenChat(
   }
   yield* streamChat(provider.modelId, messages, signal, {
     credential, service: '千问', requireComplete, parameters: { enable_thinking: false },
+    ...(maxTokens ? { maxTokens } : {}),
     openResponse: (body, requestSignal) => openQianwenChatResponse({ body, credential, signal: requestSignal }),
   });
 }
 
 async function* streamChat(model: string, messages: ModelChatMessage[], signal: AbortSignal, {
-  credential, service, requireComplete, parameters, openResponse,
+  credential, service, requireComplete, parameters, maxTokens, openResponse,
 }: {
   credential?: string;
   service: '本机模型' | '千问';
   requireComplete: boolean;
   parameters: Record<string, boolean | string>;
+  maxTokens?: number;
   openResponse: (body: string, signal: AbortSignal) => Promise<IncomingMessage>;
 }): AsyncGenerator<string> {
-  const body = JSON.stringify({ model, messages, stream: true, max_tokens: maxOutputTokens, ...parameters });
+  const body = JSON.stringify({ model, messages, stream: true, max_tokens: maxTokens ?? maxOutputTokens, ...parameters });
   if (Buffer.byteLength(body) > maxRequestBytes) {
     throw new ChatModelError(400, 'CHAT_MODEL_REQUEST_TOO_LARGE', '模型请求超出大小限制，请减少附件或新建对话。');
   }

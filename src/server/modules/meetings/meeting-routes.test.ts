@@ -320,3 +320,67 @@ test('讲台翻页上报接口：仅接受 { page }，按当前 revision 复用 
   const afterEnd = await patch({ page: 3 });
   assert.equal(afterEnd.statusCode, 409);
 });
+
+test('讲台播控上报接口：仅接受 { assetId, playing, positionMs }，按当前课件校验', async t => {
+  const db = new DatabaseSync(':memory:');
+  const app = Fastify();
+  t.after(async () => {
+    await app.close();
+    db.close();
+  });
+  registerMeetingRoutes(app, createMeetingStore(db, () => true), createMeetingArchiveService(createAssetStore(db, undefined)));
+  let current = (await app.inject('/api/meetings/current')).json<MeetingSnapshot>();
+  const courseId = randomUUID();
+  const layout = structuredClone(current.layouts.display);
+  layout.courseQueue = [courseId];
+  layout.activeCourseId = courseId;
+  const switched = await app.inject({ method: 'POST', url: '/api/meetings/' + current.id + '/commands',
+    payload: { requestId: randomUUID(), expectedRevision: current.revision, action: 'replace-layout', surface: 'display', layout } });
+  assert.equal(switched.statusCode, 200, switched.body);
+  current = switched.json();
+  const url = '/api/meetings/' + current.id + '/course-playback';
+  const patch = (payload: unknown) => app.inject({ method: 'PATCH', url, payload: payload as object });
+
+  const started = await patch({ assetId: courseId, playing: true, positionMs: 1500 });
+  assert.equal(started.statusCode, 200, started.body);
+  assert.equal(started.json().coursePlayback.playing, true);
+  assert.equal(started.json().coursePlayback.positionMs, 1500);
+  assert.equal(started.json().coursePlayback.assetId, courseId);
+  const paused = await patch({ assetId: courseId, playing: false, positionMs: 1500 });
+  assert.equal(paused.statusCode, 200, paused.body);
+  assert.equal(paused.json().coursePlayback.playing, false);
+  const wrongCourse = await patch({ assetId: randomUUID(), playing: true, positionMs: 0 });
+  assert.equal(wrongCourse.statusCode, 409);
+  assert.equal(wrongCourse.json().code, 'COURSE_CHANGED');
+  for (const payload of [
+    { assetId: courseId, playing: true }, { assetId: courseId, playing: 'yes', positionMs: 0 },
+    { assetId: courseId, playing: true, positionMs: -1 }, { assetId: courseId, playing: true, positionMs: '0' },
+    { assetId: courseId, playing: true, positionMs: 0, extra: 1 }, { playing: true, positionMs: 0 },
+    { assetId: 'bad id', playing: true, positionMs: 0 },
+    { assetId: courseId, playing: true, positionMs: 24 * 3600_000 + 1 }, {},
+  ]) {
+    const response = await patch(payload);
+    assert.equal(response.statusCode, 400, JSON.stringify(payload));
+    assert.equal(response.json().code, 'INVALID_REQUEST');
+  }
+  const wrongMeeting = await app.inject({ method: 'PATCH', url: '/api/meetings/' + randomUUID() + '/course-playback',
+    payload: { assetId: courseId, playing: true, positionMs: 0 } });
+  assert.equal(wrongMeeting.statusCode, 409);
+  assert.equal((await app.inject({ method: 'PATCH', url: '/api/meetings/bad id/course-playback',
+    payload: { assetId: courseId, playing: true, positionMs: 0 } })).statusCode, 400);
+
+  // 课间（paused）拒绝播放指令，避免把 playing 写回 true 导致继续上课自动播放；过期暂停指令不改写冻结状态。
+  let currentRevision = (await app.inject('/api/meetings/current')).json<MeetingSnapshot>().revision;
+  for (const action of ['start', 'pause'] as const) {
+    const step = await app.inject({ method: 'POST', url: '/api/meetings/' + current.id + '/commands',
+      payload: { requestId: randomUUID(), expectedRevision: currentRevision, action } });
+    assert.equal(step.statusCode, 200, step.body);
+    currentRevision = step.json().revision;
+  }
+  const duringBreak = await patch({ assetId: courseId, playing: true, positionMs: 1500 });
+  assert.equal(duringBreak.statusCode, 409);
+  assert.equal(duringBreak.json().code, 'INVALID_TRANSITION');
+  const stalePause = await patch({ assetId: courseId, playing: false, positionMs: 1500 });
+  assert.equal(stalePause.statusCode, 200, stalePause.body);
+  assert.equal(stalePause.json().coursePlayback.playing, false);
+});

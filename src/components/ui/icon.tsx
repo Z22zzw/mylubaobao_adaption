@@ -27,6 +27,10 @@ const shapes = {
   logout: <><path d="M10 4H5v16h5"/><path d="m14 8 4 4-4 4m4-4H9"/></>,
   trash: <><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6m4-6v6"/></>,
   user: <><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></>,
+  info: <><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8.2h.01"/></>,
+  alert: <><path d="M12 4 3 20h18z"/><path d="M12 10v4m0 2.6h.01"/></>,
+  volume: <><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></>,
+  mute: <><path d="M4 9v6h4l5 4V5L8 9z"/><path d="m16 9.5 5 5m0-5-5 5"/></>,
 };
 
 export type IconName = keyof typeof shapes;
