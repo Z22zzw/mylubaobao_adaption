@@ -59,6 +59,8 @@ export function stageAllowedRoute(method: string, pathname: string): boolean {
       || /^\/api\/meetings\/[^/]+\/course-playback$/.test(pathname);
   }
   if (method === 'POST') {
+    // 讲台单窗口租约：打开讲台页时认领、心跳续约、关闭释放（同一时间只允许一个讲台窗口/设备）。
+    if (pathname === '/api/stage/claim' || pathname === '/api/stage/heartbeat' || pathname === '/api/stage/release') return true;
     return /^\/api\/meetings\/[^/]+\/recording\/(?:start|takeover|heartbeat|stop)$/.test(pathname)
       || /^\/api\/meetings\/[^/]+\/captions\/(?:start|takeover|stop)$/.test(pathname);
   }
@@ -149,6 +151,7 @@ export function openStagePairing(db: DatabaseSync) {
   let statements: {
     getForMeeting: StatementSync; rotate: StatementSync; remove: StatementSync; current: StatementSync; setToken: StatementSync;
     insertDevice: StatementSync; hasDevice: StatementSync; deleteDevice: StatementSync; deleteAllDevices: StatementSync; clearPairingToken: StatementSync;
+    clearAllPairingTokens: StatementSync;
   } | null = null;
 
   function prepared() {
@@ -174,6 +177,8 @@ export function openStagePairing(db: DatabaseSync) {
       deleteDevice: db.prepare('DELETE FROM stage_devices WHERE token_hash = ?'),
       deleteAllDevices: db.prepare('DELETE FROM stage_devices'),
       clearPairingToken: db.prepare('UPDATE stage_pairings SET token_hash = ? WHERE token_hash = ?'),
+      // 空串不是合法令牌哈希：让配对表里登记的讲台令牌也一并失效（authenticate 按长度不匹配拒绝）。
+      clearAllPairingTokens: db.prepare("UPDATE stage_pairings SET token_hash = ''"),
     };
     return statements;
   }
@@ -209,6 +214,7 @@ export function openStagePairing(db: DatabaseSync) {
     },
     /**
      * 用配对码换取讲台授权令牌：令牌同时登记为长期设备授权（跨场次有效，直到换码/撤销/退出讲台）。
+     * 讲台同一时刻只允许一台设备：新配对立即作废此前全部讲台设备授权。
      */
     exchange(code: unknown): string | null {
       const normalized = normalizeStageCode(code);
@@ -221,9 +227,16 @@ export function openStagePairing(db: DatabaseSync) {
       const token = randomBytes(24).toString('base64url');
       const store = prepared();
       const hash = hashToken(token);
+      store.deleteAllDevices.run();
       store.setToken.run(hash, row.meetingId);
       store.insertDevice.run(hash, Date.now());
       return token;
+    },
+    /** 让所有已配对讲台设备立即失效（配对被新入口顶替、或主讲人/管理员进入讲台时调用）。 */
+    revokeAllDevices() {
+      const store = prepared();
+      store.deleteAllDevices.run();
+      store.clearAllPairingTokens.run();
     },
     /**
      * 校验讲台授权令牌：本场配对令牌或长期设备令牌均有效。

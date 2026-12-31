@@ -30,17 +30,19 @@ export type InteractionActivity = { scores: ReadonlyMap<string, number>; total: 
 export function collectOnlineParticipants(identities: Map<string, Participant>, observedAt: number, windowMs: number,
   resolveStudent?: (studentId: string) => ParticipantStudentOption | null,
   activity?: InteractionActivity): InteractionOnlineParticipant[] {
-  const seen = new Set<string>();
-  const entries: Array<InteractionOnlineParticipant & { lastSeenAt: number }> = [];
+  // 同一学生档案（studentId）或匿名身份（participantId）只保留最近活跃的一条：
+  // 历史重复绑定/多端同时绑定也只显示一个名字，避免在线名单重名。
+  const byKey = new Map<string, InteractionOnlineParticipant & { lastSeenAt: number }>();
   for (const participant of identities.values()) {
-    if (seen.has(participant.id)) continue;
     if (observedAt - participant.lastSeenAt >= windowMs) continue;
     const student = participant.studentId ? resolveStudent?.(participant.studentId) ?? null : null;
     const name = (student?.name ?? participant.profile?.name ?? '').trim().slice(0, 24);
     if (!name) continue;
-    seen.add(participant.id);
+    const key = student?.id ?? participant.id;
+    const previous = byKey.get(key);
+    if (previous && previous.lastSeenAt >= participant.lastSeenAt) continue;
     const score = activity?.scores.get(participant.id) ?? 0;
-    entries.push({
+    byKey.set(key, {
       participantId: participant.id, name, lastSeenAt: participant.lastSeenAt,
       avatar: student?.avatar ?? avatarForKey(participant.id),
       ...(student ? { studentId: student.id } : {}),
@@ -50,6 +52,7 @@ export function collectOnlineParticipants(identities: Map<string, Participant>, 
       } : {}),
     });
   }
+  const entries = [...byKey.values()];
   entries.sort((a, b) => activity
     ? (b.interactionScore ?? 0) - (a.interactionScore ?? 0) || b.lastSeenAt - a.lastSeenAt
     : b.lastSeenAt - a.lastSeenAt);
@@ -73,7 +76,11 @@ export type ParticipantStudentAccess = {
   /** 把历史（去重合并前）学生 id 解析到当前代表；未提供时退回按 id 精确查找。 */
   resolve?: (studentId: string) => ParticipantStudentOption | null;
   onBind?: (participantId: string, studentId: string) => void;
+  /** 释放某台设备的学生绑定（管理员手动释放、旧设备 15 分钟无活动自动释放、换绑时调用）。 */
+  release?: (participantId: string, studentId: string) => void;
 };
+/** 学生登录唯一性：同一学生档案只能绑定一台手机，旧设备超过 15 分钟无活动可被新设备接管。 */
+export const studentSessionIdleMs = 15 * 60 * 1000;
 type ParticipantState = {
   meeting: PublicInteractionMeeting;
   questions: InteractionQuestion[];
@@ -327,6 +334,37 @@ export function createParticipantCore(store: Store, readInvitation: () => Partic
     return studentAccess.resolve?.(studentId) ?? studentAccess.roster().find(student => student.id === studentId) ?? null;
   }
 
+  function persistIdentity(tokenDigest: string, participant: Participant) {
+    persistence?.saveIdentity({
+      tokenDigest, participantId: participant.id,
+      ...(participant.profile ? { profile: participant.profile } : {}),
+      ...(participant.studentId ? { studentId: participant.studentId } : {}),
+    });
+  }
+
+  /** 释放一台设备的学生绑定：让出作业名额，并清掉该身份上的学生与自动填充姓名（回到未选本人状态）。 */
+  function releaseParticipant(tokenDigest: string, participant: Participant) {
+    const studentId = participant.studentId;
+    if (!studentId) return false;
+    studentAccess?.release?.(participant.id, studentId);
+    participant.studentId = undefined;
+    participant.profile = undefined;
+    persistIdentity(tokenDigest, participant);
+    return true;
+  }
+
+  /** 管理员手动释放：把该学生档案从当前所有设备解绑，返回释放的设备数。 */
+  function releaseStudent(studentId: string) {
+    const current = readInvitation();
+    if (!current) return 0;
+    let released = 0;
+    for (const [tokenDigest, participant] of current.identities) {
+      if (participant.studentId !== studentId) continue;
+      if (releaseParticipant(tokenDigest, participant)) released += 1;
+    }
+    return released;
+  }
+
   /** 当前参与者的举手状态与队列（含本人位次）；状态以服务端队列为准。 */
   function raiseState(meetingId: string, participantId: string) {
     const raises = store.listRaises(meetingId).map(raise => ({ ...raise, mine: raise.participantId === participantId }));
@@ -337,6 +375,7 @@ export function createParticipantCore(store: Store, readInvitation: () => Partic
   return {
     meeting: () => store.publicMeeting(invitation().meetingId),
     requireIdentity: (request: FastifyRequest) => identity(request, invitation()),
+    releaseStudent,
     register(app: FastifyInstance, {
       capacityMessage, extendState, beforeQuestionInsert, afterQuestion, afterIdentify, realtimeSignature, realtimeCaptions,
     }: {
@@ -483,6 +522,20 @@ export function createParticipantCore(store: Store, readInvitation: () => Partic
           if (!student || !studentAccess.has(student.id)) {
             throw new InteractionError(404, 'STUDENT_NOT_FOUND', '找不到该学生档案。');
           }
+          // 一个学生档案同一时刻只允许一台设备登录：另一台设备仍在活跃（15 分钟内有活动）时直接拒绝，
+          // 避免两台手机以同一身份同时在线、名单重名；超过 15 分钟无活动的旧绑定自动释放后接管。
+          const observedAt = now();
+          const holders = new Map<string, { tokenDigest: string; participant: Participant; active: boolean }>();
+          for (const [tokenDigest, other] of current.identities) {
+            if (other.id === participant.id || other.studentId !== student.id) continue;
+            const active = observedAt - other.lastSeenAt < studentSessionIdleMs;
+            const seen = holders.get(other.id);
+            if (!seen || active) holders.set(other.id, { tokenDigest, participant: other, active });
+          }
+          if ([...holders.values()].some(holder => holder.active)) {
+            throw new InteractionError(409, 'STUDENT_ALREADY_BOUND', '该同学已在另一台设备登录，请先在原设备退出，或联系老师释放该登录。');
+          }
+          for (const holder of holders.values()) releaseParticipant(holder.tokenDigest, holder.participant);
           try {
             studentAccess.onBind?.(participant.id, student.id);
           } catch (error) {

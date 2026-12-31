@@ -32,6 +32,7 @@ export function AdminInteractPanel({ meetingId, phase, metrics, setup, entryEnab
   const [pending, setPending] = useState(false);
   const [raisePending, setRaisePending] = useState(false);
   const [answerPendingId, setAnswerPendingId] = useState<string | null>(null);
+  const [releasePendingId, setReleasePendingId] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const signature = useRef('');
   const readOnly = phase === 'ended';
@@ -131,6 +132,20 @@ export function AdminInteractPanel({ meetingId, phase, metrics, setup, entryEnab
     }
   }
 
+  async function releaseStudent(studentId: string) {
+    if (releasePendingId || readOnly) return;
+    setReleasePendingId(studentId);
+    setActionError('');
+    try {
+      await interactionApi.releaseStudent(meetingId, studentId);
+      setReload(current => current + 1);
+    } catch (cause) {
+      setActionError(meetingErrorText(cause, '释放学生登录未成功，请重试。'));
+    } finally {
+      setReleasePendingId(null);
+    }
+  }
+
   // 与讲台展示同一排序：置顶/上屏位次优先，未入高频（仅聊天流）随后，隐藏项沉底保留以便恢复。
   const items = feed ? [...(kind === 'question' ? feed.questions : feed.reflections)].sort((a, b) => {
     const ah = feed.hidden.includes(a.groupId) ? 1 : 0;
@@ -193,6 +208,29 @@ export function AdminInteractPanel({ meetingId, phase, metrics, setup, entryEnab
         <span><b>{metrics ? metrics.interacting : '—'}</b>互动</span>
         <span><b>{metrics ? metrics.submitted : '—'}</b>提交</span>
       </div>
+      {(() => {
+        // 每个学生档案同一时刻只允许一台手机登录；换手机或旧手机丢失时在此释放。
+        const students = (metrics?.onlineParticipants ?? []).filter(item => item.studentId);
+        if (!students.length) return null;
+        return (
+          <div className="admin-online-students" role="group" aria-label="在线学生登录">
+            <span className="meeting-hint">在线学生 · 每人只允许一台手机登录</span>
+            <ul className="admin-online-list">
+              {students.map(item => (
+                <li key={item.studentId ?? item.participantId} className="admin-online-item">
+                  <span className="admin-online-name">{item.name}</span>
+                  <button type="button" className="admin-feed-toggle"
+                    disabled={!!releasePendingId || readOnly}
+                    title={readOnly ? '本课程已结束，不能再调整登录状态' : '释放后该学生可在新手机上重新选择本人'}
+                    onClick={() => { if (item.studentId) void releaseStudent(item.studentId); }}>
+                    {releasePendingId === item.studentId ? '释放中…' : '释放登录'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })()}
       {phase === 'draft' && <p className="meeting-hint">上课并开启互动码后，手机才能提问和发送心得。</p>}
       <div className="admin-feed-bar">
         <Segmented label="互动内容分类" value={kind} onChange={setKind}

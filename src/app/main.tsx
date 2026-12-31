@@ -85,15 +85,17 @@ function Root() {
           const previous = lastRole.current;
           hadSession.current = false;
           lastRole.current = null;
+          // 同身份在另一端登录会把本机挤下线：优先给出明确提示，其余情况沿用原有「会话失效」文案。
+          const superseded = data.superseded === true;
           if (previous === 'stage') {
             setEntry('stage');
-            setNotice('讲台会话已失效，请重新输入配对码。');
+            setNotice(superseded ? '讲台已在另一台设备打开，本机已下线；请重新输入配对码。' : '讲台会话已失效，请重新输入配对码。');
           } else if (previous === 'speaker') {
             setEntry('speaker');
-            setNotice('登录状态已失效，请重新登录。');
+            setNotice(superseded ? '该账号已在其他设备登录，本机已下线，请重新登录。' : '登录状态已失效，请重新登录。');
           } else if (previous) {
             setEntry('admin');
-            setNotice('登录状态已失效，请重新登录。');
+            setNotice(superseded ? (previous === 'admin' ? '管理员已在其他设备登录，本机已下线，请重新登录。' : '该账号已在其他设备登录，本机已下线，请重新登录。') : '登录状态已失效，请重新登录。');
           }
         }
         setSession(data);

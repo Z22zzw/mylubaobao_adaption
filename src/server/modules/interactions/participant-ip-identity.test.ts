@@ -22,20 +22,23 @@ function setup(t: TestContext) {
   const meetingId = running.id;
   const studentId = randomUUID();
   const student = { id: studentId, name: '张三', className: '一班', avatar: avatarForKey(studentId) };
+  // 第二个学生档案：唯一性规则下同一学生不能同时在两台手机绑定，回环地址用例改用另一名学生。
+  const loopbackStudentId = randomUUID();
+  const loopbackStudent = { id: loopbackStudentId, name: '李四', className: '二班', avatar: avatarForKey(loopbackStudentId) };
   function appFor(invitation: ParticipantInvitation) {
     const app = Fastify();
     app.setErrorHandler((error, _request, reply) => participantError(error, reply));
     const core = createParticipantCore(store, () => invitation, () => 2_000, {
-      roster: () => [student], has: id => id === studentId, onBind: () => {},
+      roster: () => [student, loopbackStudent], has: id => id === studentId || id === loopbackStudentId, onBind: () => {},
     }, storePersistence(store, 'lan', () => meetingId, { rememberIp: true }));
     core.register(app, { capacityMessage: '本场加入人数已满。' });
     return app;
   }
-  return { store, meetingId, studentId, appFor };
+  return { store, meetingId, studentId, loopbackStudentId, appFor };
 }
 
 test('同一局域网 IP 已确认身份后再次扫码免二次输入，匿名与回环地址不记忆', async t => {
-  const { store, meetingId, studentId, appFor } = setup(t);
+  const { store, meetingId, studentId, loopbackStudentId, appFor } = setup(t);
   const { invite, invitation } = createParticipantInvitation(meetingId);
   const app = appFor(invitation);
   t.after(() => app.close());
@@ -83,7 +86,7 @@ test('同一局域网 IP 已确认身份后再次扫码免二次输入，匿名�
   // 回环地址不参与 IP 记忆（保证本机调试 / 自动化测试不会串号）。
   const loopback = '127.0.0.1';
   const local = await join(loopback);
-  assert.equal((await request('PUT', '/api/participant/student', loopback, { studentId }, local)).statusCode, 200);
+  assert.equal((await request('PUT', '/api/participant/student', loopback, { studentId: loopbackStudentId }, local)).statusCode, 200);
   assert.equal((await state(await join(loopback), loopback)).student, null);
 
   // 自填身份（姓名非空）同样会被记住。

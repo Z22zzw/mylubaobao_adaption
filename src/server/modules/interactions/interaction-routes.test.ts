@@ -458,7 +458,16 @@ test('phone binds an imported student once and reuses the binding in state', asy
   const other = (await phone('POST', '/api/participant/join', undefined,
     { invite: new URL(entry.url).hash.slice(1) })).token;
   const duplicate = await phone('PUT', '/api/participant/student', other, { studentId: student.id }, 409);
-  assert.equal(duplicate.code, 'CLASSWORK_ALREADY_BOUND');
+  assert.equal(duplicate.code, 'STUDENT_ALREADY_BOUND');
+  // 旧手机仍在活跃：新手机拒绝，旧手机保持绑定不受影响。
+  assert.equal((await phone('GET', '/api/participant/state', other)).student, null);
+  assert.equal((await phone('GET', '/api/participant/state', token)).student.id, student.id);
+  // 控台手动释放该学生：旧手机回到未选本人状态，新手机即可重新选择本人。
+  const released = await host('POST', path + '/students/release', { studentId: student.id });
+  assert.deepEqual(released, { released: 1 });
+  assert.equal((await phone('GET', '/api/participant/state', token)).student, null);
+  const rebound = await phone('PUT', '/api/participant/student', other, { studentId: student.id });
+  assert.equal(rebound.student.id, student.id);
 });
 
 test('phone classwork is enabled by the host and scoped to the bound student and live entry', async (t) => {
@@ -521,7 +530,7 @@ test('phone classwork is enabled by the host and scoped to the bound student and
   assert.equal((await phone(submissionPath, { status: 401 })).code, 'INTERACTION_UNAUTHORIZED');
   assert.equal((await phone(submissionPath, { token: one, status: 403 })).code, 'CLASSWORK_UNBOUND');
   await bind(one, first.id);
-  assert.equal((await bind(two, first.id, 409)).code, 'CLASSWORK_ALREADY_BOUND');
+  assert.equal((await bind(two, first.id, 409)).code, 'STUDENT_ALREADY_BOUND');
   const payload = { clientSubmissionId: randomUUID(), title: '手机作业', body: '  原始第一行\n下一行  ' };
   await phone(submissionPath, { token: one, payload, origin: 'https://wrong.example', status: 403 });
   await phone(submissionPath, { token: one, payload: { ...payload, studentId: second.id }, status: 400 });
@@ -563,7 +572,7 @@ test('phone classwork is enabled by the host and scoped to the bound student and
   await host('PATCH', config, option(true));
   const rejoined = (await join()).token;
   // 绑定随身份一起恢复：同一学生已被老手机占用，新手机再绑会被拒绝。
-  assert.equal((await bind(rejoined, first.id, 409)).code, 'CLASSWORK_ALREADY_BOUND');
+  assert.equal((await bind(rejoined, first.id, 409)).code, 'STUDENT_ALREADY_BOUND');
   assert.deepEqual((await phone(submissionPath, { token: one })).records, expected);
   await command('end');
   await host('GET', config, undefined, 410);

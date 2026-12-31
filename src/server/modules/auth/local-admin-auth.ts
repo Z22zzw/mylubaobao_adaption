@@ -112,5 +112,12 @@ export function createLocalAdminAuth(filePath: string) {
     });
   }
 
-  return { initialized, secret, verify, setup, changePassword };
+  /** 每次管理员登录轮换会话密钥：只保留最新一次登录，旧设备的 Cookie 立即失效（单端唯一）。 */
+  function rotateSession() {
+    const current = read();
+    if (!current) throw new AdminAuthError(401, 'UNAUTHORIZED', '管理员密码尚未设置。');
+    write({ ...current, sessionSecret: randomBytes(32).toString('hex'), updatedAt: Date.now() });
+  }
+
+  return { initialized, secret, verify, setup, changePassword, rotateSession };
 }

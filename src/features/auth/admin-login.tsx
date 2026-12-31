@@ -13,6 +13,8 @@ export type AdminSession = {
   role?: 'staff' | 'speaker';
   /** 常驻人员姓名，用于页面提示与讲台面板。 */
   name?: string;
+  /** 携带的旧 Cookie 已失效：同身份在另一端重新登录把本机挤下线。 */
+  superseded?: boolean;
 };
 
 export function AdminLogin({ session, onBack, backLabel = '返回身份选择', variant = 'account', onSuccess }: {

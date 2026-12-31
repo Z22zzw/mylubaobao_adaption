@@ -622,6 +622,35 @@
   font-variant-numeric: tabular-nums;
 }
 
+.admin-online-students {
+  display: grid;
+  gap: 6px;
+}
+
+.admin-online-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-online-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
+}
+
+.admin-online-name {
+  color: var(--t1);
+}
+
 .admin-feed-bar .seg,
 .admin-feed-bar .seg button {
   width: 100%;

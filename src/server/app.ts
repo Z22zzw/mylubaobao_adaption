@@ -72,7 +72,7 @@ import { createMeetingStore } from './modules/meetings/meeting-service.ts';
 import { registerMeetingRoutes } from './modules/meetings/meeting-routes.ts';
 import { createLayoutSchemeStore } from './modules/meetings/layout-scheme-store.ts';
 import { registerLayoutSchemeRoutes } from './modules/meetings/layout-scheme-routes.ts';
-import { participantAvatar } from './modules/interactions/participant-page.ts';
+import { mascotAvatar, participantAvatar } from './modules/interactions/participant-page.ts';
 import { registerMinutesRoutes } from './modules/minutes/minutes-routes.ts';
 import { createMinutesService } from './modules/minutes/minutes-service.ts';
 import { registerRealtimeRoutes } from './modules/realtime/realtime-routes.ts';
@@ -195,10 +195,13 @@ function signedSession(value: string | undefined, secret: Buffer) {
   return timingSafeEqual(Buffer.from(value, 'hex'), Buffer.from(sessionToken(secret), 'hex'));
 }
 
-function sessionFromRequest(request: FastifyRequest, secret: Buffer) {
+function sessionCookieValue(request: FastifyRequest) {
   const cookies = request.headers.cookie?.split(';') ?? [];
-  const token = cookies.map(part => part.trim()).find(part => part.startsWith(authCookie + '='))?.slice(authCookie.length + 1);
-  return signedSession(token, secret);
+  return cookies.map(part => part.trim()).find(part => part.startsWith(authCookie + '='))?.slice(authCookie.length + 1) || undefined;
+}
+
+function sessionFromRequest(request: FastifyRequest, secret: Buffer) {
+  return signedSession(sessionCookieValue(request), secret);
 }
 
 function stageTokenFromRequest(request: FastifyRequest) {
@@ -324,6 +327,8 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
   const stagePairLimiter = createStagePairLimiter();
   const staffAccounts = openStaffAccounts(db);
   const staffLoginLimiter = createStagePairLimiter();
+  // 讲台同一时刻只允许开启一个窗口/设备：讲台页打开时认领租约（后认领者生效）、心跳续约、关闭释放。
+  const stageLease: { clientId: string | null } = { clientId: null };
   try {
     db.exec('PRAGMA busy_timeout = 1000');
     const assets = createAssetStore(db, assetDirectory ?? (databasePath === ':memory:' ? undefined : join(dirname(databasePath), 'assets')));
@@ -818,6 +823,7 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
       resolveStudent: students.resolveParticipantStudent,
       isAdmin: students.isAdmin,
       bindStudent: (participantId, studentId) => { cloudStudentBindings.set(participantId, studentId); },
+      unbindStudent: participantId => { cloudStudentBindings.delete(participantId); },
       frequentQuestions: questions.frequentQuestions,
       danmakuSpeeds: meetings.danmakuSpeeds,
       boundStudent: participantId => cloudStudentBindings.get(participantId),
@@ -1239,12 +1245,17 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
           return sendError(reply, 401, 'UNAUTHORIZED', '账号或密码不正确，或账号已停用。');
         }
         staffLoginLimiter.clear(source);
+        // 讲台只允许开启一个：主讲人账号登录讲台时，让此前配对的讲台设备全部失效。
+        if (signedIn.account.role === 'speaker') stagePairing.revokeAllDevices();
         return reply.header('Set-Cookie', [staffCookie(request, signedIn.token), clearSessionCookie(request)])
           .header('Cache-Control', 'no-store').send({ ok: true });
       }
       const password = body?.password;
       const ok = adminAuth ? adminAuth.verify(password) : false;
       if (!ok) return sendError(reply, 401, 'UNAUTHORIZED', adminAuth ? '管理员密码不正确。' : '访问口令不正确。');
+      // 管理员一个身份只允许一个端登录：每次登录轮换会话密钥，旧设备的 Cookie 立即失效。
+      try { adminAuth?.rotateSession(); }
+      catch { return sendError(reply, 401, 'UNAUTHORIZED', '管理员密码尚未设置。'); }
       const secret = currentAuthSecret();
       if (!secret?.length) return sendError(reply, 401, 'UNAUTHORIZED', '管理员密码尚未设置。');
       const cookies = [sessionCookie(request, secret)];
@@ -1271,16 +1282,47 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
   app.post('/api/stage/capture-token', (_request, reply) =>
     reply.header('Cache-Control', 'no-store').send({ token: stageCaptureTokens.issue() }));
 
+  // 讲台单窗口租约：同一时间只允许一个讲台页处于激活状态（同一浏览器多标签或不同设备后开者生效）。
+  const stageLeaseClient = (body: unknown) => {
+    const clientId = (body as { clientId?: unknown } | null)?.clientId;
+    return typeof clientId === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(clientId) ? clientId : null;
+  };
+  app.post('/api/stage/claim', (request, reply) => {
+    const clientId = stageLeaseClient(request.body);
+    if (!clientId) return sendError(reply, 400, 'INVALID_REQUEST', '讲台窗口标识无效。');
+    const secret = currentAuthSecret();
+    const adminSession = !!secret?.length && sessionFromRequest(request, secret);
+    // 配对讲台设备自己认领时不撤销自身授权；管理员 / 主讲人打开讲台时让此前的配对设备全部失效。
+    const stageDevice = !adminSession && !!stagePairing.authenticate(stageTokenFromRequest(request));
+    if (!stageDevice) stagePairing.revokeAllDevices();
+    stageLease.clientId = clientId;
+    return reply.header('Cache-Control', 'no-store').send({ active: true });
+  });
+  app.post('/api/stage/heartbeat', (request, reply) => {
+    const clientId = stageLeaseClient(request.body);
+    if (!clientId) return sendError(reply, 400, 'INVALID_REQUEST', '讲台窗口标识无效。');
+    return reply.header('Cache-Control', 'no-store').send({ active: stageLease.clientId === clientId });
+  });
+  app.post('/api/stage/release', (request, reply) => {
+    const clientId = stageLeaseClient(request.body);
+    if (clientId && stageLease.clientId === clientId) stageLease.clientId = null;
+    return reply.header('Cache-Control', 'no-store').send({ ok: true });
+  });
+
   app.get(sessionPath, (request, reply) => {
     const secret = currentAuthSecret();
     const adminSession = !!secret?.length && sessionFromRequest(request, secret);
     const staff = !adminSession && localAccounts ? staffAccounts.authenticate(staffTokenFromRequest(request)) : null;
     const stageOnly = authActive && !adminSession && !staff && !!stagePairing.authenticate(stageTokenFromRequest(request));
+    // 带旧 Cookie 但会话已失效：说明被同身份的新登录顶下线（或账号被停用/改密），前端给出对应提示。
+    const staleCookie = authActive && !adminSession && !staff && !stageOnly && (
+      !!sessionCookieValue(request) || !!staffTokenFromRequest(request) || !!stageTokenFromRequest(request));
     return reply.header('Cache-Control', 'no-store').send({
       authenticated: authActive ? (adminSession || !!staff || stageOnly) : true,
       initialized: authActive ? (adminAuth?.initialized() ?? true) : true,
       cloudMode,
       ...(stageOnly ? { stageOnly: true } : {}),
+      ...(staleCookie ? { superseded: true } : {}),
       ...(staff ? { role: staff.role, name: staff.name, ...(staff.role === 'speaker' ? { stageOnly: true } : {}) } : {}),
       // 云端沙箱缺少 macOS 原生工具链，这些底层引擎仅在单机 macOS 上可用；
       // 对应能力已用云端替代实现（千问字幕/视觉、pdfjs、浏览器语音、同域名参与者入口）。
@@ -1301,6 +1343,8 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
       return sendError(reply, 401, 'PAIRING_INVALID', '配对码不正确或已失效。');
     }
     stagePairLimiter.clear(source);
+    // 讲台只允许开启一个：配对成功让此前登录的主讲人账号会话失效（同浏览器本次请求携带的主讲人会话保留）。
+    if (localAccounts) staffAccounts.supersedeRole('speaker', staffTokenFromRequest(request));
     // 配对成功即退出管理员/教务会话；主讲人账号会话保留；令牌长期记住这台讲台设备。
     const cookies = stageEntryCookies(request, token);
     // 同值令牌随响应返回一次，供讲台本机 localStorage 保存：Cookie 闪退丢失或换场时凭它自动续连。
@@ -1366,6 +1410,14 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
     // 讲台与控台同源显示发言人拟态头像（手机页由局域网入口单独挂载同一路由）。
     app.get<{ Params: { filename: string } }>('/avatars/:filename', (request, reply) => {
       const data = participantAvatar(request.params.filename);
+      if (!data) return notFound(reply);
+      return reply.type('image/webp').header('Cache-Control', 'public, max-age=604800')
+        .header('X-Content-Type-Options', 'nosniff').send(data);
+    });
+    // 入口页鲁宝宝是 9 张叠加图层（/avatars/bot/bot-*.webp）：生产服务必须挂嵌套目录路由，
+    // 否则线上只显示破图占位（本地 Vite 直接服务 public/，掩盖了缺失）。
+    app.get<{ Params: { filename: string } }>('/avatars/bot/:filename', (request, reply) => {
+      const data = mascotAvatar(request.params.filename);
       if (!data) return notFound(reply);
       return reply.type('image/webp').header('Cache-Control', 'public, max-age=604800')
         .header('X-Content-Type-Options', 'nosniff').send(data);

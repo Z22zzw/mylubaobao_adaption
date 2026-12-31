@@ -50,3 +50,26 @@ export function participantAvatar(filename: string): Buffer | undefined {
     return undefined;
   }
 }
+
+// 入口页与控台鲁宝宝由 9 张叠加图层组成（/avatars/bot/bot-*.webp），生产 Node 服务
+// 需要单独挂载嵌套目录路由；同样按白名单校验文件名并缓存，与静态 Vite 目录表现一致。
+const mascotLayers = new Set([
+  'bot-base', 'bot-pupils', 'bot-lid', 'bot-eyes-happy', 'bot-brow-l', 'bot-brow-r',
+  'bot-mouth-smile', 'bot-mouth-grin', 'bot-mouth-o',
+]);
+const mascotAvatarCache = new Map<string, Buffer>();
+
+export function mascotAvatar(filename: string): Buffer | undefined {
+  if (!/^[a-z0-9-]+\.webp$/.test(filename)) return undefined;
+  const name = filename.replace(/\.webp$/, '');
+  if (!mascotLayers.has(name)) return undefined;
+  const cached = mascotAvatarCache.get(filename);
+  if (cached) return cached;
+  try {
+    const data = readFileSync(new URL(`../../../../public/avatars/bot/${filename}`, import.meta.url));
+    mascotAvatarCache.set(filename, data);
+    return data;
+  } catch {
+    return undefined;
+  }
+}

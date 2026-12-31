@@ -1163,13 +1163,15 @@ test('an admin publishes a classwork card and students receive and submit agains
   const studentState = await expectStatus(phone.state(studentToken), 200);
   assert.equal(studentState.classwork.bound, true);
   assert.equal(studentState.classwork.publication.id, published.publication.id);
-  // 管理员同样收到发布的作业卡；但不占学生作业名额：另一台手机仍可绑定同一学生档案。
+  // 管理员同样收到发布的作业卡；学生身份唯一：同一档案同一时刻只允许一台手机登录，
+  // 另一台手机再选同一管理员档案会被拒绝，等旧手机释放后才能重新选择。
   const adminState = await expectStatus(phone.state(adminToken), 200);
   assert.equal(adminState.classwork.bound, true);
   assert.equal(adminState.classwork.publication.id, published.publication.id);
   const secondAdminToken = await phone.join();
-  await expectStatus(phone.bindStudent(secondAdminToken, adminStudent), 200);
-  assert.equal((await expectStatus(phone.state(secondAdminToken), 200)).classwork.bound, true);
+  const secondBind = await expectStatus(phone.bindStudent(secondAdminToken, adminStudent), 409);
+  assert.equal(secondBind.code, 'STUDENT_ALREADY_BOUND');
+  assert.equal((await expectStatus(phone.state(secondAdminToken), 200)).classwork.bound, false);
 
   // 学生按作业卡要求填写并提交，带 publicationId 留痕。
   const submitted = await expectStatus(phone.submitClasswork(studentToken, {

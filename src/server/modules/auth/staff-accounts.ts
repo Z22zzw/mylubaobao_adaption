@@ -74,6 +74,7 @@ export function openStaffAccounts(db: DatabaseSync, now = Date.now) {
     setEnabled: StatementSync; setPassword: StatementSync; removeAccount: StatementSync;
     deleteSessions: StatementSync; insertSession: StatementSync; deleteSession: StatementSync;
     purgeSessions: StatementSync; touchLogin: StatementSync; session: StatementSync;
+    supersedeRole: StatementSync;
   } | null = null;
 
   function prepared() {
@@ -99,6 +100,10 @@ export function openStaffAccounts(db: DatabaseSync, now = Date.now) {
         SELECT a.id AS id, a.name AS name, a.username AS username, a.role AS role, a.enabled AS enabled, s.expires_at AS expiresAt
         FROM staff_sessions s JOIN staff_accounts a ON a.id = s.account_id
         WHERE s.token_hash = ?
+      `),
+      supersedeRole: db.prepare(`
+        DELETE FROM staff_sessions
+        WHERE token_hash != ? AND account_id IN (SELECT id FROM staff_accounts WHERE role = ?)
       `),
     };
     return statements;
@@ -184,10 +189,18 @@ export function openStaffAccounts(db: DatabaseSync, now = Date.now) {
       if (!verifyPasswordDigest(passwordInput, row.salt, row.hash)) return null;
       const at = now();
       store.purgeSessions.run(at);
+      // 一个人员账号同一时刻只允许一个端登录：新登录立即作废该账号此前的全部会话。
+      store.deleteSessions.run(row.id);
       const token = randomBytes(24).toString('base64url');
       store.insertSession.run(hashToken(token), row.id, at, at + staffMaxAgeSeconds * 1000);
       store.touchLogin.run(at, row.id);
       return { account: { id: row.id, name: row.name, username: row.username, role: row.role }, token };
+    },
+
+    /** 让某一角色的账号会话全部下线（讲台互斥：配对成功时清掉此前登录的主讲人会话）。 */
+    supersedeRole(role: StaffRole, keepToken?: string) {
+      const keep = typeof keepToken === 'string' && /^[A-Za-z0-9_-]{20,64}$/.test(keepToken) ? hashToken(keepToken) : '';
+      prepared().supersedeRole.run(keep, role);
     },
 
     authenticate(token: unknown): StaffSessionAccount | null {

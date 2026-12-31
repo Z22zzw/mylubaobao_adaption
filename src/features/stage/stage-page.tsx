@@ -20,6 +20,7 @@ import { useSecondClock } from '../meeting/use-second-clock.ts';
 import { recallAudioDevice } from '../meeting/audio-device-selection.ts';
 import { ensureStageCaptureToken } from '../meeting/stage-capture-token.ts';
 import { useStageLeader } from './use-stage-leader.ts';
+import { useStageLease } from './use-stage-lease.ts';
 import { StageGuide, type StageGuideStep } from './stage-guide.tsx';
 import '../meeting/meeting-page.css';
 import './stage-page.css';
@@ -37,6 +38,24 @@ function markGuideDone() {
 
 /** 讲台：纯放映画面，不常驻任何按钮。画面切换、翻页、互动与会议进程全由控台控制。 */
 export default function StagePage({ onLogout, accountName }: { onLogout?: () => void; accountName?: string }) {
+  // 讲台同一时刻只允许开启一个窗口/设备：新打开的讲台会顶替旧窗口，旧窗口自动停用并提示。
+  // 租约生效前不建立会议会话，被占用的窗口既不连实时也不采音。
+  const lease = useStageLease();
+  if (lease.state === 'occupied') {
+    return <StageOccupied onTakeOver={() => { void lease.takeOver(); }} onLogout={onLogout} />;
+  }
+  if (lease.state === 'pending') {
+    return (
+      <section className="stage-page stage-page--empty" aria-label="讲台放映">
+        <EmptyState><p role="status">正在进入讲台…</p></EmptyState>
+      </section>
+    );
+  }
+  return <StageActive onLogout={onLogout} accountName={accountName} />;
+}
+
+/** 租约生效后的讲台正文：读取本场会议快照，待上课停在等待页，进行中进入放映。 */
+function StageActive({ onLogout, accountName }: { onLogout?: () => void; accountName?: string }) {
   const session = useMeetingSession(true);
   const { snapshot, loadError, reload } = session;
   if (!snapshot) {
@@ -83,6 +102,28 @@ function StageStandby({ onLogout, accountName }: { onLogout?: () => void; accoun
             : <a className="btn admin-standby-action" href="#/admin">返回控台</a>}
         </div>
         <p className="auth-foot">控台按下「上课」后本页自动切到放映画面，无需在此操作。</p>
+      </div>
+    </EntryShell>
+  );
+}
+
+/**
+ * 讲台被另一个窗口/设备接管：本窗口不再放映、不再采音，可一键把讲台切回本窗口。
+ */
+function StageOccupied({ onTakeOver, onLogout }: { onTakeOver: () => void; onLogout?: () => void }) {
+  return (
+    <EntryShell label="讲台已在其他窗口打开">
+      <div className="entry-view panel-form">
+        <h1>讲台已在其他窗口打开</h1>
+        <p className="entry-sub">同一时间只允许开启一个讲台。点击下方按钮可把讲台切到本窗口，另一个窗口会自动停用。</p>
+        <div className="auth-actions">
+          <Button variant="primary" onClick={onTakeOver}>在此窗口继续讲台</Button>
+        </div>
+        {onLogout && (
+          <div className="auth-actions">
+            <button type="button" className="stage-link" onClick={onLogout}>退出登录</button>
+          </div>
+        )}
       </div>
     </EntryShell>
   );

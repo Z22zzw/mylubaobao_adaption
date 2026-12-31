@@ -71,9 +71,19 @@ export function createClassworkSession({ meetingId, assignments, now = Date.now 
     return studentId;
   }
 
+  /** 释放一台设备的学生绑定（换绑、管理员释放或旧设备超时接管时调用），让出学生作业名额。 */
+  function release(participantId: string, studentId?: string) {
+    const binding = bindings.get(participantId);
+    if (!binding) return;
+    if (studentId !== undefined && binding.studentId !== studentId) return;
+    bindings.delete(participantId);
+    if (binding.occupies) boundStudents.delete(binding.studentId);
+  }
+
   return {
     boundStudentId,
     bindDirect,
+    release,
     publication,
     publications: listPublications,
 

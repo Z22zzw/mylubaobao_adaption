@@ -333,6 +333,10 @@ export const interactionApi = {
   clearRaises: (meetingId: string) => request<{ cleared: number }>(
     interactionPath(meetingId) + '/raises', { method: 'DELETE' },
   ),
+  /** 控台手动释放某学生的登录绑定（换手机/旧手机丢失时使用），被释放的手机回到未选本人状态。 */
+  releaseStudent: (meetingId: string, studentId: string) => request<{ released: number }>(
+    interactionPath(meetingId) + '/students/release', json({ studentId }),
+  ),
   /** 让鲁宝宝回答一条指定提问（语音指挥 / 举手列表快捷按钮）：已有回复直接复用。 */
   answerBot: (meetingId: string, target: { questionId: string } | { participantId: string }) =>
     request<BotAnswerResult>(interactionPath(meetingId) + '/bot/answer', json(target)),

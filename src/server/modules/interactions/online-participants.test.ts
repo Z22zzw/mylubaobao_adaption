@@ -26,6 +26,20 @@ test('在线同学：过滤匿名与超窗，已绑定学生用学生头像与�
   assert.equal(list[1].studentId, undefined);
 });
 
+test('在线同学：同一学生档案被两台设备绑定时按 studentId 去重，只显示最近活跃的一条', () => {
+  const identities = new Map<string, Participant>([
+    ['k-a', { id: 'p-a', lastSeenAt: 20_000, hasInteracted: false, studentId: 's-1' }],
+    ['k-b', { id: 'p-b', lastSeenAt: 29_000, hasInteracted: false, studentId: 's-1' }],
+    ['k-c', { id: 'p-c', lastSeenAt: 25_000, hasInteracted: false, profile: profile('王五') }],
+  ]);
+  const resolve = (studentId: string) => studentId === 's-1'
+    ? { id: 's-1', name: '李四', className: '', avatar: 'student-3' as const } : null;
+  const list = collectOnlineParticipants(identities, 30_000, 30_000, resolve);
+  assert.deepEqual(list.map(item => item.name), ['李四', '王五']);
+  assert.equal(list[0].participantId, 'p-b', '保留最近活跃的那条');
+  assert.equal(list[0].studentId, 's-1');
+});
+
 test('在线同学：最多 24 人，保留最近活跃的 24 位', () => {
   const identities = new Map<string, Participant>();
   for (let index = 0; index < 30; index += 1) {

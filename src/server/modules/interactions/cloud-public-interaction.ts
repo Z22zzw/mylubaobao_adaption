@@ -51,6 +51,8 @@ export type CloudShareView = {
   resolveStudent?: (studentId: string) => ParticipantStudentOption | null;
   isAdmin?: (studentId: string) => boolean;
   bindStudent?: (participantId: string, studentId: string) => void;
+  /** 释放某台手机的学生绑定（管理员手动释放或旧设备超时接管时清理云端绑定映射）。 */
+  unbindStudent?: (participantId: string) => void;
   frequentQuestions: (meetingId: string, offset: number) => { groups: Array<{ text: string; participantCount: number }>; hasMore: boolean };
   danmakuSpeeds: (meetingId: string) => DanmakuSpeeds;
   boundStudent: (participantId: string) => string | undefined;
@@ -62,6 +64,7 @@ export type CloudShareView = {
     enabled: () => boolean;
     setEnabled: (enabled: boolean) => void;
     bindDirect: (participantId: string, studentId: string, options?: { occupy?: boolean }) => string;
+    release?: (participantId: string, studentId?: string) => void;
     boundStudentId: (participantId: string) => string | null;
     publish: (title: unknown, instructions: unknown) => unknown;
     withdraw: (publicationId: unknown) => void;
@@ -277,6 +280,12 @@ export function createCloudPublicInteraction(store: Store, app: FastifyInstance,
           try {
             view.classwork?.(active.invitation.meetingId).bindDirect(participantId, studentId, { occupy: !view.isAdmin?.(studentId) });
           } catch { /* 同一学生已被其他手机会话占用：身份仍绑定，作业按未绑定处理 */ }
+        }
+      },
+      release: (participantId, studentId) => {
+        view?.unbindStudent?.(participantId);
+        if (active) {
+          try { view?.classwork?.(active.invitation.meetingId).release?.(participantId, studentId); } catch { /* 忽略释放失败 */ }
         }
       },
     } : undefined, storePersistence(store, 'public', () => active?.invitation.meetingId));
@@ -511,6 +520,23 @@ export function createCloudPublicInteraction(store: Store, app: FastifyInstance,
     },
     setCourseFollowing: (id: string, version: string | undefined, enabled: boolean) => setCourseSurface(id, version, enabled ? 'display' : undefined),
     setMobileCourseSharing: (id: string, version: string | undefined, enabled: boolean) => setCourseSurface(id, version, enabled ? 'mobile' : undefined),
+
+    /** 管理员手动释放某学生的登录绑定：当前绑定该档案的设备全部回到未选本人状态。 */
+    releaseStudent(studentId: string) {
+      const current = active?.invitation;
+      if (!current) return 0;
+      let released = 0;
+      for (const [tokenDigest, participant] of current.identities) {
+        if (participant.studentId !== studentId) continue;
+        view?.unbindStudent?.(participant.id);
+        try { view?.classwork?.(current.meetingId).release?.(participant.id, studentId); } catch { /* 忽略释放失败 */ }
+        participant.studentId = undefined;
+        participant.profile = undefined;
+        store.saveIdentity('public', current.meetingId, { tokenDigest, participantId: participant.id });
+        released += 1;
+      }
+      return released;
+    },
 
     start(meetingId: string, requestedCode?: string): Promise<InteractionEntry> {
       requireRunning();

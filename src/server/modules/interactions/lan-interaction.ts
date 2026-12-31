@@ -256,6 +256,7 @@ function createParticipantServer(binding: LanBinding, invitation: Invitation, st
       const occupy = !view.isAdmin?.(studentId);
       return view.classwork?.bindDirect(participantId, studentId, { occupy });
     },
+    release: (participantId, studentId) => { view.classwork?.release(participantId, studentId); },
   } : undefined, storePersistence(store, 'lan', () => id, { rememberIp: true }));
   const { meeting, requireIdentity } = core;
 
@@ -1019,6 +1020,22 @@ export function createLanInteraction(
       // 入口在新会议 start() 或主持人 stop() 时才真正关闭。
       void meetingId;
       return Promise.resolve();
+    },
+
+    /** 管理员手动释放某学生的登录绑定：当前绑定该档案的设备全部回到未选本人状态。 */
+    releaseStudent(meetingId: string, studentId: string) {
+      const current = activeEntry(meetingId);
+      if (!current) return 0;
+      let released = 0;
+      for (const [tokenDigest, participant] of current.invitation.identities) {
+        if (participant.studentId !== studentId) continue;
+        current.classwork?.release(participant.id, studentId);
+        participant.studentId = undefined;
+        participant.profile = undefined;
+        store.saveIdentity('lan', meetingId, { tokenDigest, participantId: participant.id });
+        released += 1;
+      }
+      return released;
     },
 
     shutdown: () => serialize(closeActive),

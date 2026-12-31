@@ -116,6 +116,8 @@ type SharingInteraction = Pick<ReturnType<typeof createLanInteraction>,
   'snapshot' | 'setTranscriptShare' | 'setLearnerEnabled' | 'setCourseFollowing' | 'setMobileCourseSharing' | 'setRaiseEnabled'> & {
   /** 云端公网入口共用的随堂作业会话；本机走 lan.classwork。 */
   classwork?: (meetingId: string, entryVersion?: string) => ReturnType<ReturnType<typeof createLanInteraction>['classwork']>;
+  /** 管理员手动释放学生登录绑定；缺省回退 lan.releaseStudent。 */
+  releaseStudent?: (meetingId: string, studentId: string) => number;
 };
 
 type PublicEntryInteraction = {
@@ -197,6 +199,15 @@ export function registerInteractionRoutes(
   app.delete<MeetingParams>(path + '/raises', (request, reply) => respond(reply, () => ({
     cleared: store.clearRaises(request.params.id),
   })));
+  // 控台手动释放某学生的登录绑定（该学生换手机/旧手机丢失时使用）：被释放的手机回到未选本人状态。
+  app.post<MeetingParams>(path + '/students/release', { bodyLimit: 8 * 1024 }, (request, reply) => respond(reply, () => {
+    const body = request.body as { studentId?: unknown } | null;
+    if (!body || typeof body.studentId !== 'string' || !uuid.test(body.studentId)) {
+      throw new InteractionError(400, 'INVALID_REQUEST', '请检查要释放的学生。');
+    }
+    const release = share.releaseStudent ?? lan.releaseStudent;
+    return { released: release(request.params.id, body.studentId) };
+  }));
   app.patch<MeetingParams>(path + '/video-playback', (request, reply) => respond(reply, () =>
     lan.publishVideoPlayback(request.params.id, videoPlaybackBody(request.body))));
   app.patch<MeetingParams>(path + '/pdf-page', (request, reply) => respond(reply, async () => {

@@ -106,3 +106,25 @@ test('角色路由白名单：教务组可管理档案库，不能碰控台/设�
     assert.equal(staffAllowedRoute(method, path), false, method + ' ' + path + ' 应拒绝');
   }
 });
+
+test('人员账号单端唯一：同一账号再次登录作废旧会话；supersedeRole 仅保留指定令牌', () => {
+  const db = new DatabaseSync(':memory:');
+  const store = openStaffAccounts(db);
+  const teacher = store.create({ name: '王老师', username: 'teacher', password: 'password-1', role: 'staff' });
+  store.create({ name: '主讲甲', username: 'speaker-a', password: 'password-2', role: 'speaker' });
+  store.create({ name: '主讲乙', username: 'speaker-b', password: 'password-3', role: 'speaker' });
+  const first = store.login('teacher', 'password-1')!.token;
+  const second = store.login('teacher', 'password-1')!.token;
+  assert.equal(store.authenticate(first), null, '旧会话被新登录作废');
+  assert.equal(store.authenticate(second)?.id, teacher.id);
+
+  const a = store.login('speaker-a', 'password-2')!.token;
+  const b = store.login('speaker-b', 'password-3')!.token;
+  store.supersedeRole('speaker', b);
+  assert.equal(store.authenticate(b)?.username, 'speaker-b', '传入的令牌保留（同浏览器主讲人会话）');
+  assert.equal(store.authenticate(a), null, '其他主讲人会话下线');
+  assert.equal(store.authenticate(second)?.id, teacher.id, '教务组会话不受影响');
+  store.supersedeRole('speaker');
+  assert.equal(store.authenticate(b), null, '不保留令牌时主讲人全部下线');
+  assert.equal(store.authenticate(second)?.id, teacher.id);
+});
