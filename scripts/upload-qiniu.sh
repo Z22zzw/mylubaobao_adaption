@@ -36,6 +36,10 @@ if [[ -n "$KEY_PREFIX" && "$KEY_PREFIX" != */ ]]; then
   KEY_PREFIX="${KEY_PREFIX}/"
 fi
 CDN_DOMAIN="${CDN_DOMAIN%/}"
+# cdnrefresh requires full URLs with scheme; test domains are http-only
+if [[ -n "$CDN_DOMAIN" && "$CDN_DOMAIN" != http://* && "$CDN_DOMAIN" != https://* ]]; then
+  CDN_DOMAIN="http://${CDN_DOMAIN}"
+fi
 
 if [[ ! -d "$DIST_DIR" ]]; then
   echo "Error: build output directory '$DIST_DIR' not found. Run 'npm run build' first." >&2
@@ -108,7 +112,7 @@ if [[ -n "$CDN_DOMAIN" && "$REFRESH_CDN" != "0" ]]; then
   if [[ -s "$REFRESH_FILE" ]]; then
     echo "Refreshing non-hashed CDN URLs:"
     cat "$REFRESH_FILE"
-    qshell cdnrefresh -i "$REFRESH_FILE"
+    qshell cdnrefresh -i "$REFRESH_FILE" || echo "CDN refresh failed (non-fatal, assets already uploaded)"
   fi
 fi
 
