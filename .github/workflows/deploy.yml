@@ -43,7 +43,7 @@ jobs:
           npm run build
 
       - name: Upload static assets to Qiniu Kodo (optional)
-        if: ${{ !inputs.skip_qiniu && secrets.QINIU_ACCESS_KEY != '' && secrets.QINIU_SECRET_KEY != '' && vars.QINIU_BUCKET != '' }}
+        if: ${{ !inputs.skip_qiniu && vars.QINIU_BUCKET != '' }}
         env:
           QINIU_ACCESS_KEY: ${{ secrets.QINIU_ACCESS_KEY }}
           QINIU_SECRET_KEY: ${{ secrets.QINIU_SECRET_KEY }}
@@ -51,6 +51,7 @@ jobs:
           QINIU_CDN_DOMAIN: ${{ vars.QINIU_CDN_DOMAIN || vars.VITE_CDN_BASE }}
           QINIU_KEY_PREFIX: ${{ vars.QINIU_KEY_PREFIX }}
         run: |
+          if [ -z "$QINIU_ACCESS_KEY" ] || [ -z "$QINIU_SECRET_KEY" ]; then echo 'Qiniu secrets not set, skipping upload'; exit 0; fi
           QSHELL_VERSION="v2.15.0"
           curl -fsSL "https://github.com/qiniu/qshell/releases/download/${QSHELL_VERSION}/qshell-${QSHELL_VERSION}-linux-amd64.tar.gz" -o /tmp/qshell.tar.gz
           tar -xzf /tmp/qshell.tar.gz -C /tmp
