@@ -100,7 +100,7 @@ jobs:
 
           SSH_OPTS="-i ~/.ssh/id_deploy -p ${VPS_PORT} -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30"
 
-          ssh ${SSH_OPTS} "${VPS_USER}@${VPS_HOST}" "mkdir -p '${VPS_DIR}/data'"
+          ssh ${SSH_OPTS} "${VPS_USER}@${VPS_HOST}" "mkdir -p '${VPS_DIR}/data' && chown -R 1000:1000 '${VPS_DIR}/data'"
 
           scp -i ~/.ssh/id_deploy -P "${VPS_PORT}" -o StrictHostKeyChecking=accept-new \
             mylubaobao-images.tar.gz docker-compose.yml .env.example \
