@@ -77,3 +77,36 @@ export function createStreamingCaptionCredential(databasePath: string, environme
     },
   };
 }
+
+/**
+ * 千问按量 Key（`sk-` / `sk-ws-`，非 `sk-sp-`）：走千问按量兼容端点，供按量转发的场景（鲁宝宝回复 /
+ * 阶段小结 / 主动发文、高频问题评估）使用，与 Token Plan（`sk-sp-`）Key 分开存放、分开计费。
+ * 读取顺序：环境变量 MYLUBAOBAO_QWEN_METERED_KEY → local-data/secrets/qwen-metered.key（600）。
+ * 未配置时按量通道不可用，模型路由自动只走 Token Plan（行为与分流前一致）。
+ */
+export function createMeteredCredential(databasePath: string, environmentKey?: string) {
+  const file = createLocalCredentialFile(databasePath, 'qwen-metered.key');
+  const envKey = environmentKey?.trim();
+  const isMeteredKey = (value: string | null | undefined): value is string =>
+    !!value && keyPattern.test(value) && !value.startsWith('sk-sp-');
+  const hasEnvironmentKey = isMeteredKey(envKey);
+
+  function load(): string | undefined {
+    if (hasEnvironmentKey) return envKey;
+    try {
+      const key = file.read();
+      return isMeteredKey(key) ? key : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  return {
+    read(): string | undefined {
+      return load();
+    },
+    status(): 'configured' | 'missing' {
+      return load() ? 'configured' : 'missing';
+    },
+  };
+}

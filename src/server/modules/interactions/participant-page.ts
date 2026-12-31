@@ -10,6 +10,7 @@ export const participantClassworkJs = readFileSync(new URL('../../../features/pa
 export const participantCaptionsJs = readFileSync(new URL('../../../features/participant/participant-captions.js', import.meta.url));
 export const participantLearnerJs = readFileSync(new URL('../../../features/participant/participant-learner.js', import.meta.url));
 export const participantCourseJs = readFileSync(new URL('../../../features/participant/participant-course.js', import.meta.url));
+export const participantStudyCourseJs = readFileSync(new URL('../../../features/participant/participant-study-course.js', import.meta.url));
 export const participantAdminJs = readFileSync(new URL('../../../features/participant/participant-admin.js', import.meta.url));
 
 // 内置离线字体：手机参与页与桌面共用 public/fonts 下的 Inter + Noto Sans SC 子集。

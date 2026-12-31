@@ -69,6 +69,11 @@
   --shadow: rgba(16, 24, 40, 0.16);
   --scrim: rgba(16, 24, 40, 0.42);
 
+  /* 入口页：极淡的蓝色氛围光晕与鲁宝宝头像同心环 */
+  --entry-glow: rgba(37, 99, 235, 0.14);
+  --entry-glow-soft: rgba(37, 99, 235, 0.07);
+  --entry-ring: rgba(37, 99, 235, 0.1);
+
   /* 间距与尺寸 */
   --space-1: 4px;
   --space-2: 8px;
@@ -145,6 +150,10 @@
   --shadow-pop: 0 1px 2px rgba(0, 0, 0, 0.34), 0 24px 48px -28px rgba(0, 0, 0, 0.72);
   --shadow: rgba(0, 0, 0, 0.5);
   --scrim: rgba(0, 0, 0, 0.58);
+
+  --entry-glow: rgba(22, 104, 220, 0.26);
+  --entry-glow-soft: rgba(22, 104, 220, 0.12);
+  --entry-ring: rgba(121, 169, 255, 0.1);
 
   color-scheme: dark;
 }

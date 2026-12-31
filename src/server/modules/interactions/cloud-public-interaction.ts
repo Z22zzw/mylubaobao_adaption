@@ -4,20 +4,24 @@ import type { CaptionState, CaptionTranscript, ParticipantCaptions } from '../..
 import {
   botDefaultName, type DanmakuSpeeds, type InteractionEntry, type InteractionEntrySnapshot, type InteractionMetrics, type ParticipantBotState,
   type ParticipantCourse, type ParticipantFrequentQuestionPage, type ParticipantMinutesVersion, type ParticipantSidebarStyle,
-  type ParticipantStudentOption, type ParticipantStudentProfile, type ParticipantTranscriptPage, type PublicInteractionMeeting,
+  type ParticipantStageCourse, type ParticipantStudentOption, type ParticipantStudentProfile, type ParticipantTranscriptPage, type PublicInteractionMeeting,
 } from '../../../contracts/interaction.ts';
 import type { LearnerSubmission } from '../../../contracts/learner.ts';
 import type { NodeOptions, Surface } from '../../../contracts/layout.ts';
+import type { createPdfPreview } from '../../adapters/pdf/pdf-preview.ts';
+import type { createWordPreview } from '../../adapters/word/word-preview.ts';
+import type { createAssetStore } from '../assets/asset-store.ts';
 import type { InteractionBotHooks } from './interaction-bot.ts';
 import { InteractionError, type createInteractionStore } from './interaction-store.ts';
 import {
-  collectOnlineParticipants, createParticipantCore, createParticipantInvitation, protectParticipantReply, readFields, storePersistence,
-  type Participant, type ParticipantInvitation,
+  collectOnlineParticipants, createParticipantCore, createParticipantInvitation, protectParticipantReply, readFields,
+  storePersistence, type Participant, type ParticipantInvitation,
 } from './participant-core.ts';
 import {
   participantAdminJs, participantClassworkJs, participantCaptionsJs, participantCourseJs, participantCss,
-  participantHtml, participantJs, participantLearnerJs,
+  participantHtml, participantJs, participantLearnerJs, participantStudyCourseJs,
 } from './participant-page.ts';
+import { registerStudentCourseRoutes, resolveStageCourse } from './student-course-routes.ts';
 
 type Store = ReturnType<typeof createInteractionStore>;
 
@@ -30,6 +34,7 @@ type ParticipantLayout = {
   learnerSidebar: ParticipantSidebarStyle | null;
   captionsEnabled: boolean;
   displayCourseId: string | null;
+  coursePage?: number;
   mobileCourseId: string | null;
 };
 
@@ -67,6 +72,10 @@ export type CloudShareView = {
     save: (studentId: string, submission: LearnerSubmission) => LearnerSubmission;
   };
   course: (meetingId: string, surface: Surface, layout: ParticipantLayout) => ParticipantCourse | null;
+  /** 电脑端左栏课件（讲台当前课件）读取所需的本机资产与 PDF/Word 渲染器；缺省时不提供桌面课件。 */
+  courseAssets?: Pick<ReturnType<typeof createAssetStore>, 'getMetadata' | 'openContent'>;
+  renderPdfPage?: ReturnType<typeof createPdfPreview>['render'];
+  renderWordPage?: ReturnType<typeof createWordPreview>['render'];
   /** AI 学伴旁路（与局域网入口同一实现）。 */
   bot?: InteractionBotHooks;
 };
@@ -202,6 +211,9 @@ export function createCloudPublicInteraction(store: Store, app: FastifyInstance,
     const learnerAvailable = active.invitation.learnerEnabled && !!studentId && !!view.learner;
     // 学习生入口只由后台开关 + 已绑定学生决定；侧栏样式不再作为二次门槛。
     const course = active.invitation.courseSurface ? view.course(meetingId, active.invitation.courseSurface, layout) : null;
+    const stageCourse: ParticipantStageCourse | null = view.courseAssets
+      ? resolveStageCourse(layout, view.courseAssets, { pdf: !!view.renderPdfPage, word: !!view.renderWordPage })
+      : null;
     const transcriptShared = active.invitation.transcriptShared && layout.transcriptSidebar;
     const classwork = active && view.classwork ? view.classwork(meetingId) : undefined;
     const bot: ParticipantBotState = view.bot
@@ -223,6 +235,7 @@ export function createCloudPublicInteraction(store: Store, app: FastifyInstance,
       ...(learnerAvailable ? { learnerProfile: true } : {}),
       ...(learnerAvailable && layout.learnerSidebar ? { learnerSidebar: true } : {}),
       ...(course ? { course } : {}),
+      stageCourse,
       ...(course?.kind === 'video' ? { videoPlayback: { position: 0, playing: false } } : {}),
     };
     return base;
@@ -242,6 +255,7 @@ export function createCloudPublicInteraction(store: Store, app: FastifyInstance,
     app.get('/participant-captions.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantCaptionsJs));
     app.get('/participant-learner.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantLearnerJs));
     app.get('/participant-course.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantCourseJs));
+    app.get('/participant-study-course.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantStudyCourseJs));
     app.get('/participant-admin.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantAdminJs));
 
     const core = createParticipantCore(store, () => active?.invitation, now, view?.studentRoster ? {
@@ -274,13 +288,14 @@ export function createCloudPublicInteraction(store: Store, app: FastifyInstance,
         const captionsRevision = view.readCaptions?.(meetingId).revision ?? 0;
         const minutesRevision = view.readMinutes?.(meetingId)?.revision ?? 0;
         const { appearance, frequentSidebar, studentProfileSidebar, captionsEnabled, learnerSidebar,
-          minutesSidebar, transcriptSidebar, mobileCourseId } = layout;
+          minutesSidebar, transcriptSidebar, mobileCourseId, displayCourseId, coursePage } = layout;
         // 随堂作业的发布/撤回/开关也纳入实时签名：发布后立即推送手机，而不是等下一轮 5 秒轮询。
         const classwork = view.classwork?.(meetingId);
         const classworkSignature = classwork
           ? `${classwork.enabled() ? 1 : 0}:${(classwork.publications?.() ?? []).map(item => (item as { id?: string }).id ?? '').join(',')}`
           : '';
         return `${phase}|${captionsEnabled}|${captionsRevision}|${minutesRevision}|${classworkSignature}|` +
+          `${displayCourseId ?? ''}|${coursePage ?? 1}|` +
           JSON.stringify([appearance, frequentSidebar, studentProfileSidebar, learnerSidebar, minutesSidebar, transcriptSidebar, mobileCourseId]);
       } : undefined,
       realtimeCaptions: view ? () => {
@@ -293,6 +308,15 @@ export function createCloudPublicInteraction(store: Store, app: FastifyInstance,
     requireIdentity = core.requireIdentity;
 
     if (!view) return;
+    if (view.courseAssets) {
+      registerStudentCourseRoutes(app, {
+        authenticate: request => { requireIdentity(request); },
+        current: () => active ? view.layout(active.invitation.meetingId) : undefined,
+        assets: view.courseAssets,
+        pdf: view.renderPdfPage,
+        word: view.renderWordPage,
+      });
+    }
     app.get('/api/participant/captions', (request): ParticipantCaptions => {
       requireIdentity(request);
       const layout = view.layout(current().invitation.meetingId);

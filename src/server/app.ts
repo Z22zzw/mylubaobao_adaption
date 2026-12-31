@@ -52,6 +52,9 @@ import { createCloudStudentOcr } from './adapters/ocr/cloud-student-ocr.ts';
 import { registerStudentRoutes } from './modules/imports/student-routes.ts';
 import { registerInteractionRoutes } from './modules/interactions/interaction-routes.ts';
 import { createInteractionBot, type InteractionBotApi, type InteractionBotHooks } from './modules/interactions/interaction-bot.ts';
+import { createModelRouter } from './modules/agent/model-router.ts';
+import { assessmentTiming, resolveModelRouting, type ModelRouting } from '../contracts/model-routing.ts';
+import { resolveBotLimits, type BotLimits } from '../contracts/interaction.ts';
 import { createQuestionAssessor } from './modules/interactions/question-assessment.ts';
 import { createInteractionStore, InteractionError } from './modules/interactions/interaction-store.ts';
 import { createLanInteraction, type LanBinding } from './modules/interactions/lan-interaction.ts';
@@ -74,7 +77,7 @@ import { registerMinutesSpeechRoutes } from './modules/minutes/minutes-speech-ro
 import { registerRecordingRoutes } from './modules/recordings/recording-routes.ts';
 import { createRecordingStore, RecordingError } from './modules/recordings/recording-store.ts';
 import { createProviderStore } from './modules/settings/provider-store.ts';
-import { createQianwenCredential, createStreamingCaptionCredential } from './modules/settings/qianwen-credential.ts';
+import { createMeteredCredential, createQianwenCredential, createStreamingCaptionCredential } from './modules/settings/qianwen-credential.ts';
 import { registerInstalledSkillRoutes } from './modules/skills/installed-skill-routes.ts';
 import { createInstalledSkillStore } from './modules/skills/installed-skill-store.ts';
 import { createLatestMeetingMaterialsReader } from './modules/skills/read-latest-meeting-materials.ts';
@@ -95,6 +98,12 @@ interface AppOptions {
   wordConverterPath?: string;
   qianwenApiKey?: string;
   streamingCaptionApiKey?: string;
+  /** 千问按量 Key（sk- / sk-ws-，非 sk-sp-）：未配置时按量通道不可用，全部走 Token Plan。 */
+  meteredApiKey?: string;
+  /** 模型路由配置（默认取 contracts/model-routing.ts 默认值，可注入测试或环境变量解析结果）。 */
+  routing?: ModelRouting;
+  /** 鲁宝宝运行期上限（默认 botLimits，可注入环境变量解析结果）。 */
+  botLimits?: BotLimits;
   interactionBindings?: () => LanBinding[];
   interactionNow?: () => number;
   publicInteraction?: PublicInteractionConfig;
@@ -286,7 +295,7 @@ async function sendFile(reply: FastifyReply, file: string, contentType: string, 
   }
 }
 
-export function createApp({ databasePath, distDirectory, assetDirectory, wordConverterPath, qianwenApiKey, streamingCaptionApiKey, interactionBindings, interactionNow,
+export function createApp({ databasePath, distDirectory, assetDirectory, wordConverterPath, qianwenApiKey, streamingCaptionApiKey, meteredApiKey, routing, botLimits, interactionBindings, interactionNow,
   publicInteraction: publicConfig, qwenCaptionOpen = openQwenCaption, realtimeCaptionOpen = createRealtimeCaptionOpener(), chunkedCaptionOpen = openChunkedCaption, qianwenChatStream = streamQianwenChat,
   meetingHarness, cloudMode = false, adminAuth, allowedHost, publicAccess = false }: AppOptions) {
   const app = Fastify({ bodyLimit: 4096, logger: { level: 'error' } });
@@ -457,6 +466,19 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
     const voiceAudioInUse = '本机语音正在使用麦克风，请先结束语音指令。';
     const qianwenCredential = createQianwenCredential(databasePath, qianwenApiKey);
     const streamingCaptionCredential = createStreamingCaptionCredential(databasePath, streamingCaptionApiKey);
+    const meteredCredential = createMeteredCredential(databasePath, meteredApiKey);
+    // 任一千问 Key 可用即视为可调用（按量 Key 单独存在时鲁宝宝/评估仍可用）。
+    const anyQianwenCredential = () => qianwenCredential.read() ?? meteredCredential.read();
+    const botLimitsResolved = botLimits ?? resolveBotLimits();
+    const modelRouter = createModelRouter({
+      readCredential: kind => kind === 'token-plan' ? qianwenCredential.read() : meteredCredential.read(),
+      stream: qianwenChatStream,
+      routing: routing ?? resolveModelRouting(),
+      log: (event, detail) => { app.log.info(detail, event); },
+    });
+    // 只读观测接口（默认管理员会话才能访问，教务组 / 讲台会话 403）：压测与现场排查看路由、并发、429、降级。
+    app.get('/api/model-routing/stats', (_request, reply) =>
+      reply.header('Cache-Control', 'no-store').send(modelRouter.snapshot()));
     const providers = createProviderStore(db, qianwenCredential.read);
     const captionSettings = createCaptionSettings(db, cloudMode ? 'qwen' : 'native');
     // 定稿纠错：规则层永远可用（当前词表按会议取讲者姓名），语义层仅在已配置模型时启用。
@@ -623,8 +645,8 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
       readCaptions: captions.readFinalized,
       readPartial: captions.readPartial,
       getProvider: providers.get,
-      stream: qianwenChatStream,
-      summaryStream: qianwenChatStream,
+      stream: modelRouter.streamFor('minutes'),
+      summaryStream: modelRouter.streamFor('minutes'),
       readCredential: qianwenCredential.read,
       // 阶段结论落库后立刻交给鲁宝宝做阶段小结（直接取结论，不再单独调用模型）。
       onPhase: (id, phase) => { botRef.api?.onMinutesPhase(id, phase); },
@@ -669,7 +691,7 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
     const interaction = createLanInteraction(questions, interactionBindings, interactionNow, {
       bot: botHooks,
       danmakuSpeeds: meetings.danmakuSpeeds,
-      layout: meetings.participantView,
+      layout: id => ({ ...meetings.participantView(id), coursePage: meetings.getCurrent().coursePage.page }),
       backgroundAssets: assets,
       classwork: meetingId => createClassworkSession({ meetingId, assignments }),
       studentRoster: students.participantRoster,
@@ -699,8 +721,9 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
     });
     botRef.api = createInteractionBot({
       store: questions,
-      stream: qianwenChatStream,
-      readCredential: qianwenCredential.read,
+      limits: botLimitsResolved,
+      stream: modelRouter.streamFor('bot.reply'),
+      readCredential: anyQianwenCredential,
       readCaptions: captions.readFinalized,
       log: (event, detail) => { app.log.info(detail, event); },
       publishDanmaku: (meetingId, text, kind) => interaction.sendSystemDanmaku(meetingId, text, kind),
@@ -734,8 +757,10 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
     // 高频问题语义评估（异步批量、可降级）：无 Key 跳过；失败记 failed 并在大屏退回规则行为。
     const questionAssessor = createQuestionAssessor({
       store: questions,
-      stream: qianwenChatStream,
-      readCredential: qianwenCredential.read,
+      stream: modelRouter.streamFor('assessment'),
+      readCredential: anyQianwenCredential,
+      intervalMs: assessmentTiming.intervalMs,
+      batchSize: assessmentTiming.batchSize,
       log: (event, detail) => app.log.info(detail, event),
     });
     // 云端单端口沙箱：公网参与者入口挂在主应用的 /p，不再起本机第二端口。
@@ -751,8 +776,26 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
       return session;
     };
     const cloudShareView: CloudShareView | undefined = cloudMode ? {
-      layout: meetings.participantView,
+      layout: id => ({ ...meetings.participantView(id), coursePage: meetings.getCurrent().coursePage.page }),
       bot: botHooks,
+      // 电脑端左栏课件镜像：与局域网入口共用同一份 PDF/Word 渲染与错误映射。
+      courseAssets: assets,
+      async renderPdfPage(file, page, signal) {
+        try {
+          return await pdfPreview.render(file, page, signal);
+        } catch (error) {
+          if (error instanceof PdfPreviewError) throw new InteractionError(error.statusCode, error.code, error.message);
+          throw error;
+        }
+      },
+      renderWordPage: wordPreviewAvailable ? async (file, format, page, signal) => {
+        try {
+          return await renderWordPage(file, format, page, signal);
+        } catch (error) {
+          if (error instanceof WordPreviewError) throw new InteractionError(error.statusCode, error.code, error.message);
+          throw error;
+        }
+      } : undefined,
       readCaptions: captions.status,
       readMinutes: minutes.readVersion,
       readTranscript: captions.readFinalized,
@@ -932,6 +975,11 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
     registerMinutesSpeechRoutes(app, speechSynthesizer);
     registerInstalledSkillRoutes(app, installed);
     registerSkillRoutes(app, skillRunner, installed.meetingQueryEnabled);
+    app.get('/api/student-entry', (_request, reply) => {
+      const id = meetings.getCurrent().id;
+      const entry = cloudMode ? publicInteraction.entry(id) : interaction.entry(id);
+      return reply.header('Cache-Control', 'no-store').send({ url: entry?.url ?? null });
+    });
     // 讲台配对（管理员侧，由全局鉴权钩子挡掉讲台会话）：生成/轮换、撤销、查看当前配对码。
     app.get('/api/stage/pairing', (_request, reply) => {
       const meeting = meetings.getCurrent();
@@ -995,6 +1043,7 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
     app.addHook('preClose', () => minutes.shutdown());
     app.addHook('preClose', () => botRef.api?.shutdown());
     app.addHook('preClose', () => questionAssessor.shutdown());
+    app.addHook('preClose', () => modelRouter.shutdown());
     app.addHook('preClose', () => voiceWakeRef.service?.shutdown());
     app.addHook('preClose', async () => {
       try {
@@ -1048,7 +1097,7 @@ export function createApp({ databasePath, distDirectory, assetDirectory, wordCon
     const pathname = request.url.split('?')[0] ?? '';
     const participantPath = pathname === '/p' || pathname.startsWith('/participant') || pathname.startsWith('/api/participant/');
     if (pathname === loginPath || pathname === logoutPath || pathname === sessionPath || pathname === setupPath ||
-        pathname === healthPath || pathname === '/' || pathname.startsWith('/assets/') || pathname.startsWith('/fonts/') || pathname.startsWith('/avatars/') || participantPath) {
+        pathname === '/api/student-entry' || pathname === healthPath || pathname === '/' || pathname.startsWith('/assets/') || pathname.startsWith('/fonts/') || pathname.startsWith('/avatars/') || participantPath) {
       return;
     }
     // 讲台配对是唯一不需要已有会话的写接口，自带 6 位配对码与失败限流。

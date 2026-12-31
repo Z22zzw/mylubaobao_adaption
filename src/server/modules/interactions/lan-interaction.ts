@@ -1,3 +1,4 @@
+import { registerStudentCourseRoutes, resolveStageCourse } from './student-course-routes.ts';
 import { randomUUID } from 'node:crypto';
 import type { ReadStream } from 'node:fs';
 import { createServer as createNetServer, isIPv4 } from 'node:net';
@@ -67,6 +68,7 @@ type ParticipantLayout = {
   transcriptSidebar?: ParticipantSidebarStyle | null;
   learnerSidebar?: ParticipantSidebarStyle | null;
   displayCourseId?: string | null;
+  coursePage?: number;
   mobileCourseId?: string | null;
 };
 type ReadStudentProfile = (studentId: string) => ParticipantStudentProfile | null;
@@ -294,6 +296,8 @@ function createParticipantServer(binding: LanBinding, invitation: Invitation, st
   });
 
   registerParticipantPage(app, 'lan');
+  registerStudentCourseRoutes(app, { authenticate: request => { requireIdentity(request); meeting(); },
+    current: view.layout, assets: view.backgroundAssets, pdf: view.renderPdfPage, word: view.renderWordPage });
   core.register(app, {
     capacityMessage: '本次局域网入口已达到临时加入上限。',
     afterQuestion: (participant, question) => {
@@ -308,8 +312,9 @@ function createParticipantServer(binding: LanBinding, invitation: Invitation, st
       const captionsRevision = view.readCaptions?.().revision ?? 0;
       const minutesRevision = view.readMinutes?.()?.revision ?? 0;
       const { appearance, frequentSidebar, studentProfileSidebar, captionsEnabled, learnerSidebar,
-        minutesSidebar, transcriptSidebar, mobileCourseId } = layout;
+        minutesSidebar, transcriptSidebar, mobileCourseId, displayCourseId, coursePage } = layout;
       return `${phase}|${captionsEnabled}|${captionsRevision}|${minutesRevision}|${invitation.learnerEnabled}|` +
+        `${displayCourseId ?? ''}|${coursePage ?? 1}|` +
         JSON.stringify([appearance, frequentSidebar, studentProfileSidebar, learnerSidebar, minutesSidebar, transcriptSidebar, mobileCourseId]);
     },
     realtimeCaptions() {
@@ -350,6 +355,8 @@ function createParticipantServer(binding: LanBinding, invitation: Invitation, st
         ...(learnerAvailable ? { learnerProfile: true } : {}),
         ...(learnerAvailable && learnerSidebar ? { learnerSidebar } : {}),
         ...(course !== undefined ? { course } : {}),
+        // 电脑端左栏只读镜像讲台当前课件（不依赖手机课件共享开关）；非课件/无课件为 null。
+        stageCourse: resolveStageCourse(layout, view.backgroundAssets, { pdf: !!view.renderPdfPage, word: !!view.renderWordPage }),
         ...(course?.kind === 'video' ? { videoPlayback: invitation.videoPlayback.read() } : {}),
         ...(sharedCourse?.pages ? { pdfPage: sharedCourse.pages.page, pdfPageRevision: sharedCourse.pages.revision } : {}),
       };

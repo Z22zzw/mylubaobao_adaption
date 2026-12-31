@@ -5,6 +5,8 @@ import { createApp } from './app.ts';
 import { resolveCloudRuntime } from './cloud-runtime.ts';
 import { createLocalAdminAuth } from './modules/auth/local-admin-auth.ts';
 import { runMeetingHarness } from './modules/agent/meeting-harness-runtime.ts';
+import { resolveModelRouting } from '../contracts/model-routing.ts';
+import { resolveBotLimits } from '../contracts/interaction.ts';
 
 const projectDirectory = fileURLToPath(new URL('../../', import.meta.url));
 const dataDirectory = resolve(process.env.MYLUBAOBAO_DATA_DIR || join(projectDirectory, 'local-data'));
@@ -14,7 +16,7 @@ const port = Number(process.env.PORT?.trim() || process.env.MYLUBAOBAO_PORT?.tri
 // 0 仅用于 dev.js 让系统分配临时内部端口；对外入口始终是 5173。
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('服务端口必须是 0–65535 的整数。');
 const runtime = resolveCloudRuntime(dataDirectory, port);
-const { cloudMode, publicAccess, qianwenApiKey, streamingCaptionApiKey } = runtime;
+const { cloudMode, publicAccess, qianwenApiKey, streamingCaptionApiKey, meteredApiKey } = runtime;
 const host = cloudMode ? '0.0.0.0' : '127.0.0.1';
 
 function publicInteractionConfig() {
@@ -53,6 +55,10 @@ async function main() {
     wordConverterPath: process.env.MYLUBAOBAO_WORD_CONVERTER?.trim() || undefined,
     qianwenApiKey,
     streamingCaptionApiKey,
+    meteredApiKey,
+    // 运行期模型路由 / 鲁宝宝上限：环境变量可覆盖，不改代码（默认值见 contracts/model-routing.ts 与 interaction.ts）。
+    routing: resolveModelRouting(process.env),
+    botLimits: resolveBotLimits(process.env),
     ...(distDirectory ? { distDirectory } : {}),
     // 云端与本地统一：管理员密码 + 人员账号 + 讲台配对码，不再使用独立访问口令页。
     cloudMode,

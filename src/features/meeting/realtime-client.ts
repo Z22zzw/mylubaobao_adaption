@@ -45,7 +45,14 @@ export function subscribeRealtime(meetingId: string, topic: RealtimeTopic, onMes
     schedule(meetingId, 0);
   }
   const subscriber: Subscriber = { topic, onMessage };
+  const hadTopic = [...connection.subscribers].some(existing => existing.topic === topic);
+  const hadSubscribers = connection.subscribers.size > 0;
   connection.subscribers.add(subscriber);
+  if (hadSubscribers && !hadTopic && connection.connected) {
+    // 已有长轮询只带了旧主题；新增主题时立即重启一次，让服务端按新的主题集合等待，别让它干等到持有时限结束。
+    connection.controller?.abort();
+    schedule(meetingId, 0);
+  }
   return () => {
     const current = connections.get(meetingId);
     if (!current) return;

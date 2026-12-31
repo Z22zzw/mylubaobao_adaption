@@ -11,6 +11,7 @@ type StoredRuntime = {
   allowedHost?: string;
   qianwenApiKey?: string;
   streamingCaptionApiKey?: string;
+  meteredApiKey?: string;
   publicAccess?: boolean;
 };
 
@@ -36,6 +37,7 @@ function readRuntime(path: string, port?: number): StoredRuntime | undefined {
       !optionalSecret(stored.accessPassword, 512) ||
       !optionalSecret(stored.allowedHost, 253) || !optionalSecret(stored.qianwenApiKey, 1_024) ||
       !optionalSecret(stored.streamingCaptionApiKey, 1_024) ||
+      !optionalSecret(stored.meteredApiKey, 1_024) ||
       (stored.publicAccess !== undefined && typeof stored.publicAccess !== 'boolean')) {
     throw new Error('云端运行配置文件无效。');
   }
@@ -70,6 +72,8 @@ export function resolveCloudRuntime(dataDirectory: string, port: number, environ
   const allowedHost = environment.MYLUBAOBAO_ALLOWED_HOST?.trim() || previous?.allowedHost;
   const qianwenApiKey = environment.MYLUBAOBAO_QWEN_API_KEY?.trim() || previous?.qianwenApiKey;
   const streamingCaptionApiKey = environment.MYLUBAOBAO_QWEN_STREAMING_ASR_KEY?.trim() || previous?.streamingCaptionApiKey;
+  // 千问按量 Key（非 sk-sp-）：模型路由的按量通道凭据，未注入时沿用同沙箱已有配置。
+  const meteredApiKey = environment.MYLUBAOBAO_QWEN_METERED_KEY?.trim() || previous?.meteredApiKey;
   // 云端与本地统一用管理员密码登录（数据目录 admin-auth.json），不再要求环境变量访问口令。
   // accessPassword 仅兼容读取旧配置，不再作为认证依据。
   if (explicitCloud) {
@@ -78,11 +82,12 @@ export function resolveCloudRuntime(dataDirectory: string, port: number, environ
       ...(accessPassword ? { accessPassword } : {}),
       ...(allowedHost ? { allowedHost } : {}), ...(qianwenApiKey ? { qianwenApiKey } : {}),
       ...(streamingCaptionApiKey ? { streamingCaptionApiKey } : {}),
+      ...(meteredApiKey ? { meteredApiKey } : {}),
       ...(publicAccess ? { publicAccess: true } : {}),
     });
   }
   return {
     cloudMode, publicAccess, accessPassword, allowedHost, qianwenApiKey,
-    streamingCaptionApiKey, restored: stored !== undefined,
+    streamingCaptionApiKey, ...(meteredApiKey ? { meteredApiKey } : {}), restored: stored !== undefined,
   };
 }

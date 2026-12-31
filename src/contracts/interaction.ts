@@ -1,3 +1,4 @@
+import type { AssetKind } from './assets.ts';
 import type { NodeOptions, Surface } from './layout.ts';
 import type { MeetingMinutesVersion } from './meeting-minutes.ts';
 import type { CaptionSegment } from './captions.ts';
@@ -14,8 +15,16 @@ export const botLimits = {
   replyMaxLength: 320,
   danmakuMaxLength: 60,
   welcomeMaxLength: 80,
-  maxRepliesPerMeeting: 20,
-  maxPending: 10,
+  /**
+   * 2026-12-31 百人同问扩容（原 20 / 10 / 2 会在第 11 条起静默丢弃、本场最多回 20 条）：
+   * 回复上限 20 → 200，在途+排队 10 → 120，回复并发 2 → 8（真实上游并发由模型路由的通道并发池兜底）。
+   * 运行期可用 MYLUBAOBAO_BOT_MAX_REPLIES / MYLUBAOBAO_BOT_MAX_PENDING / MYLUBAOBAO_BOT_CONCURRENCY 覆盖。
+   */
+  maxRepliesPerMeeting: 200,
+  maxPending: 120,
+  /** 回复（自动答复 / 语音指令）并发；与通道并发池取小值。 */
+  replyConcurrency: 8,
+  /** 主动发文并发（与回复分开，避免互动高峰压垮发文决策）。 */
   concurrency: 2,
   timeoutMs: 20_000,
   /**
@@ -47,6 +56,27 @@ export const botLimits = {
 
 export const botDefaultName = '鲁宝宝';
 
+export type BotLimits = { -readonly [K in keyof typeof botLimits]: number };
+
+function envLimit(env: Record<string, string | undefined>, name: string, fallback: number, max: number): number {
+  const raw = env[name]?.trim();
+  if (!raw || !/^\d{1,5}$/.test(raw)) return fallback;
+  const value = Number(raw);
+  return value >= 1 && value <= max ? value : fallback;
+}
+
+/** 解析鲁宝宝运行期上限：默认值取 botLimits，环境变量可覆盖回复上限 / 排队 / 并发。 */
+export function resolveBotLimits(env: Record<string, string | undefined> = {}): BotLimits {
+  return {
+    ...botLimits,
+    maxRepliesPerMeeting: envLimit(env, 'MYLUBAOBAO_BOT_MAX_REPLIES', botLimits.maxRepliesPerMeeting, 10_000),
+    maxPending: envLimit(env, 'MYLUBAOBAO_BOT_MAX_PENDING', botLimits.maxPending, 5_000),
+    replyConcurrency: envLimit(env, 'MYLUBAOBAO_BOT_CONCURRENCY', botLimits.replyConcurrency, 64),
+  };
+}
+
+
+
 export interface PublicInteractionMeeting {
   id: string;
   topic: string;
@@ -64,6 +94,19 @@ export interface ParticipantCourse {
   id: string;
   name: string;
   kind: 'image' | 'pdf' | 'word' | 'text' | 'video';
+}
+
+/**
+ * 学生电脑端左栏镜像的讲台当前课件（displayCourseId + 共享页码）。
+ * viewable 表示该课件能否在电脑端只读查看（image/pdf/word/ppt/text 且对应预览器可用）；
+ * 视频需讲台发布播放位点、音频与 HTML 不纳入，viewable 为 false 时前端如实提示。
+ */
+export interface ParticipantStageCourse {
+  id: string;
+  name: string;
+  kind: AssetKind;
+  page: number;
+  viewable: boolean;
 }
 
 export interface ParticipantVideoPlayback {

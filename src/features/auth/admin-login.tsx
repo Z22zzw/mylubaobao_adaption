@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Icon } from '../../components/ui/icon.tsx';
 import './admin-login.css';
 
@@ -27,17 +27,41 @@ export function AdminLogin({ session, onBack, backLabel = '返回身份选择', 
   const [confirm, setConfirm] = useState('');
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
   const [error, setError] = useState('');
+  const [errorField, setErrorField] = useState<'username' | 'password' | 'confirm' | 'form' | null>(null);
+  const errorId = 'admin-login-error';
+  const usernameRef = useRef<HTMLInputElement | null>(null);
+  const passwordRef = useRef<HTMLInputElement | null>(null);
+  const confirmRef = useRef<HTMLInputElement | null>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (busy) return;
     setError('');
+    setErrorField(null);
+    if (accountsEnabled && !username.trim()) {
+      setError('请输入账号。');
+      setErrorField('username');
+      usernameRef.current?.focus();
+      return;
+    }
+    if (!password) {
+      setError(setup ? '请设置新密码。' : '请输入密码。');
+      setErrorField('password');
+      passwordRef.current?.focus();
+      return;
+    }
     if (setup && password !== confirm) {
       setError('两次输入的密码不一致。');
+      setErrorField('confirm');
+      confirmRef.current?.focus();
       return;
     }
     if (setup && password.length < 8) {
       setError('密码至少需要 8 位。');
+      setErrorField('password');
+      passwordRef.current?.focus();
       return;
     }
     setBusy(true);
@@ -50,13 +74,20 @@ export function AdminLogin({ session, onBack, backLabel = '返回身份选择', 
       if (!response.ok) {
         const data = await response.json().catch(() => ({})) as { message?: string };
         setError(data.message || '验证失败，请重试。');
+        setErrorField('password');
+        passwordRef.current?.focus();
+        passwordRef.current?.select();
         return;
       }
+      // 成功后按钮先短暂显示「已进入」再切页，避免瞬间闪跳。
+      setDone(true);
+      await new Promise(resolve => window.setTimeout(resolve, 160));
       // 登录/设密成功后由父级刷新会话并进入对应界面，不整页重载回身份选择页。
       if (onSuccess) await onSuccess();
       else window.location.reload();
     } catch {
       setError('网络异常，请重试。');
+      setErrorField('form');
     } finally {
       setBusy(false);
     }
@@ -64,7 +95,7 @@ export function AdminLogin({ session, onBack, backLabel = '返回身份选择', 
 
   return (
     <main className="admin-login" aria-label={setup ? '设置管理员密码' : '登录'}>
-      <form className="admin-login-card" onSubmit={e => void submit(e)}>
+      <form className="admin-login-card" noValidate onSubmit={e => void submit(e)}>
         {onBack && (
           <button type="button" className="admin-login-back" onClick={onBack}>{backLabel}</button>
         )}
@@ -77,33 +108,40 @@ export function AdminLogin({ session, onBack, backLabel = '返回身份选择', 
           {accountsEnabled && (
             <label className="admin-login-field" htmlFor="admin-username">
               <span>账号</span>
-              <input id="admin-username" className="field" type="text" value={username}
+              <input ref={usernameRef} id="admin-username" className="field" type="text" value={username}
                 onChange={e => setUsername(e.target.value)} placeholder="admin 或人员账号"
-                autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
+                autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
+                aria-invalid={errorField === 'username' || undefined}
+                aria-describedby={error ? errorId : undefined} />
             </label>
           )}
           <label className="admin-login-field" htmlFor="admin-password">
             <span>{setup ? '新密码' : '密码'}{setup && <em>至少 8 位</em>}</span>
             <div className="admin-login-pwd">
-              <input id="admin-password" className="field" type={visible ? 'text' : 'password'}
+              <input ref={passwordRef} id="admin-password" className="field" type={visible ? 'text' : 'password'}
                 value={password} onChange={e => setPassword(e.target.value)} placeholder={setup ? '至少 8 位' : '输入密码'}
-                autoComplete={setup ? 'new-password' : 'current-password'} required autoFocus />
+                autoComplete={setup ? 'new-password' : 'current-password'} required autoFocus
+                aria-invalid={errorField === 'password' || undefined}
+                aria-describedby={error ? errorId : undefined} />
               <button className="icon-btn" type="button" aria-label={visible ? '隐藏密码' : '显示密码'}
-                onClick={() => setVisible(!visible)}><Icon name={visible ? 'eye-off' : 'eye'} /></button>
+                aria-pressed={visible} onClick={() => setVisible(!visible)}><Icon name={visible ? 'eye-off' : 'eye'} /></button>
             </div>
           </label>
           {setup && (
             <label className="admin-login-field" htmlFor="admin-confirm">
               <span>确认新密码</span>
-              <input id="admin-confirm" className="field" type={visible ? 'text' : 'password'}
+              <input ref={confirmRef} id="admin-confirm" className="field" type={visible ? 'text' : 'password'}
                 value={confirm} onChange={e => setConfirm(e.target.value)}
-                autoComplete="new-password" required />
+                autoComplete="new-password" required
+                aria-invalid={errorField === 'confirm' || undefined}
+                aria-describedby={error ? errorId : undefined} />
             </label>
           )}
         </div>
-        {error && <p className="admin-login-error" role="alert">{error}</p>}
-        <button className="btn primary admin-login-submit" type="submit" disabled={busy}>
-          {busy ? '请稍候…' : setup ? '设置并进入' : speaker ? '进入讲台' : '登录'}
+        {error && <p className="admin-login-error" id={errorId} role="alert">{error}</p>}
+        <button className={`btn primary admin-login-submit${done ? ' is-done' : ''}`} type="submit" disabled={busy} aria-busy={busy}>
+          {busy && !done && <span className="admin-login-spinner" aria-hidden="true" />}
+          {done ? '已进入' : busy ? '请稍候…' : setup ? '设置并进入' : speaker ? '进入讲台' : '登录'}
         </button>
       </form>
     </main>

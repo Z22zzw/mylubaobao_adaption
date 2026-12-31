@@ -1,6 +1,6 @@
 import { aiCapabilities } from '../../../contracts/ai-capabilities.ts';
 import {
-  botDefaultName, botLimits, type BotAnswerResult, type InteractionBotSnapshot,
+  botDefaultName, botLimits, type BotAnswerResult, type BotLimits, type InteractionBotSnapshot,
   type InteractionQuestion, type ParticipantBotState,
 } from '../../../contracts/interaction.ts';
 import type { MeetingPhase } from '../../../contracts/meeting.ts';
@@ -64,6 +64,8 @@ export interface BotMinutesContext {
 
 export interface InteractionBotDeps {
   store: Store;
+  /** 运行期上限覆盖（缺省取 botLimits）。 */
+  limits?: BotLimits;
   stream?: typeof streamQianwenChat;
   readCredential?: () => string | undefined;
   now?: () => number;
@@ -620,6 +622,8 @@ function failureReason(error: unknown): string {
 }
 
 export function createInteractionBot(deps: InteractionBotDeps): InteractionBotApi {
+  // 运行期上限：默认取 botLimits，可由环境变量覆盖（见 contracts/interaction.ts resolveBotLimits）。
+  const limits: BotLimits = deps.limits ?? botLimits;
   const { store } = deps;
   const stream = deps.stream ?? streamQianwenChat;
   const readCredential = deps.readCredential ?? (() => undefined);
@@ -690,8 +694,8 @@ export function createInteractionBot(deps: InteractionBotDeps): InteractionBotAp
     if (state.recent.some(item => item.id === segment.id)) return false;
     state.recent.push(segment);
     state.recent.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
-    if (state.recent.length > botLimits.postContextSegments) {
-      state.recent.splice(0, state.recent.length - botLimits.postContextSegments);
+    if (state.recent.length > limits.postContextSegments) {
+      state.recent.splice(0, state.recent.length - limits.postContextSegments);
     }
     return true;
   }
@@ -709,7 +713,7 @@ export function createInteractionBot(deps: InteractionBotDeps): InteractionBotAp
       cursorMs,
       recent: [],
       // 重启恢复到已有进度的课堂：开课静默视为已过，决策间隔从恢复时刻重新计，避免立即补发。
-      firstSeenAt: restored ? now() - botLimits.postFirstDelayMs : 0,
+      firstSeenAt: restored ? now() - limits.postFirstDelayMs : 0,
       newChars: 0,
       lastDecisionAt: restored ? now() : 0,
       lastPostAt: recentPosts.reduce((max, post) => Math.max(max, post.createdAt), 0),
@@ -854,7 +858,7 @@ export function createInteractionBot(deps: InteractionBotDeps): InteractionBotAp
       }
       retriedReplies.add(retryKey);
     }
-    if (store.botReplyCount(meetingId) >= botLimits.maxRepliesPerMeeting) {
+    if (store.botReplyCount(meetingId) >= limits.maxRepliesPerMeeting) {
       return { ...base, status: 'failed', error: '本场鲁宝宝回复次数已达上限。' };
     }
     const credential = readCredential();
@@ -867,7 +871,7 @@ export function createInteractionBot(deps: InteractionBotDeps): InteractionBotAp
     const untrack = trackController(meetingId, controller);
     beginMeetingWork(meetingId);
     try {
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(botLimits.timeoutMs)]);
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(limits.timeoutMs)]);
       const captions = replyCaptionContext(meetingId);
       let meetingInfo: BotMeetingContext | null = null;
       try { meetingInfo = readMeetingInfo?.(meetingId) ?? null; } catch { meetingInfo = null; }
@@ -973,13 +977,13 @@ export function createInteractionBot(deps: InteractionBotDeps): InteractionBotAp
       return { questionId: question.id, questionSequence: question.sequence, status: 'failed',
         error: '鲁宝宝之前对这条提问的回复未成功，请换一条提问。' };
     }
-    if (store.botReplyCount(meetingId) >= botLimits.maxRepliesPerMeeting) {
+    if (store.botReplyCount(meetingId) >= limits.maxRepliesPerMeeting) {
       log('bot_voice_answer', { meetingId, questionId, trigger, result: 'limit' });
       return { questionId: question.id, questionSequence: question.sequence, status: 'failed',
         error: '本场鲁宝宝回复次数已达上限。' };
     }
     const key = `${meetingId}:${question.id}`;
-    if (!pending.has(key) && pending.size >= botLimits.maxPending) {
+    if (!pending.has(key) && pending.size >= limits.maxPending) {
       log('bot_voice_answer', { meetingId, questionId, trigger, result: 'busy' });
       throw new InteractionError(503, 'BOT_BUSY', '鲁宝宝正在回复其他问题，请稍后再试。');
     }
@@ -991,7 +995,7 @@ export function createInteractionBot(deps: InteractionBotDeps): InteractionBotAp
   }
 
   function pump() {
-    while (!closed && running < botLimits.concurrency && queue.length) {
+    while (!closed && running < limits.replyConcurrency && queue.length) {
       const task = queue.shift()!;
       running += 1;
       void runReply(task).finally(() => { running -= 1; pump(); });
@@ -1009,7 +1013,7 @@ export function createInteractionBot(deps: InteractionBotDeps): InteractionBotAp
     if (closed) return;
     const current = phaseOf(meetingId);
     if (!current || (current.phase !== 'running' && current.phase !== 'paused')) return;
-    if (store.botSummaryCount(meetingId) >= botLimits.maxSummariesPerMeeting) return;
+    if (store.botSummaryCount(meetingId) >= limits.maxSummariesPerMeeting) return;
     if (!readCaptions) return;
     const conclusion = cleanBotSummary(phase.conclusion);
     if (!conclusion || isBotOutputBlocked(conclusion)) return;
@@ -1033,7 +1037,7 @@ export function createInteractionBot(deps: InteractionBotDeps): InteractionBotAp
     const phaseOk = !!current && (current.phase === 'running' || current.phase === 'paused'
       || (settle && current.phase === 'ended'));
     if (!phaseOk) return;
-    if (store.botSummaryCount(meetingId) >= botLimits.maxSummariesPerMeeting) {
+    if (store.botSummaryCount(meetingId) >= limits.maxSummariesPerMeeting) {
       if (settle) summaryStates.delete(meetingId);
       return;
     }
@@ -1061,8 +1065,8 @@ export function createInteractionBot(deps: InteractionBotDeps): InteractionBotAp
     }
     // 结束收口时结算积压不再卡门槛；平常「时间间隔 ≥120s」或「新增定稿 ≥240 字」任一满足即可。
     if (!settle) {
-      const intervalOk = latestPhase.endMs - coveredTo >= botLimits.summaryMinIntervalMs;
-      const charsOk = newChars >= botLimits.summaryMinChars;
+      const intervalOk = latestPhase.endMs - coveredTo >= limits.summaryMinIntervalMs;
+      const charsOk = newChars >= limits.summaryMinChars;
       if (!intervalOk && !charsOk) return;
     }
     const phases = state.pending.filter(item => item.endMs > coveredTo && cleanBotSummary(item.conclusion));
@@ -1088,7 +1092,7 @@ export function createInteractionBot(deps: InteractionBotDeps): InteractionBotAp
         ...(captionSnippet ? { source: `最近讲课原话（可作提炼依据，不要照抄原句）：${captionSnippet}` } : {}),
         ...(recentSummary?.text ? { previous: recentSummary.text } : {}),
       });
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(botLimits.timeoutMs)]);
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(limits.timeoutMs)]);
       let raw = '';
       for await (const chunk of stream(botProviderConfiguration(), messages, signal, { credential })) raw += chunk;
       if (closed || controller.signal.aborted) return;
@@ -1098,7 +1102,7 @@ export function createInteractionBot(deps: InteractionBotDeps): InteractionBotAp
       if (!afterOk) return;
       const text = cleanBotSummary(raw);
       if (!text || isBotOutputBlocked(text)) {
-        state.retryAt = now() + botLimits.postDecisionMinIntervalMs;
+        state.retryAt = now() + limits.postDecisionMinIntervalMs;
         log('bot_summary_failed', { meetingId, reason: 'invalid_output' });
         if (state.settleOnEnd) summaryStates.delete(meetingId);
         return;
@@ -1116,7 +1120,7 @@ export function createInteractionBot(deps: InteractionBotDeps): InteractionBotAp
         });
       }
     } catch (error) {
-      state.retryAt = now() + botLimits.postDecisionMinIntervalMs;
+      state.retryAt = now() + limits.postDecisionMinIntervalMs;
       if (!closed && !controller.signal.aborted) {
         log('bot_summary_failed', { meetingId, reason: error instanceof ChatModelError ? error.code : 'unknown' });
         if (state.settleOnEnd) summaryStates.delete(meetingId);
@@ -1160,7 +1164,7 @@ export function createInteractionBot(deps: InteractionBotDeps): InteractionBotAp
         recentStudents: recentStudents.slice().reverse(),
         allowedKinds,
       });
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(botLimits.postTimeoutMs)]);
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(limits.postTimeoutMs)]);
       let raw = '';
       for await (const chunk of stream(botProviderConfiguration(), messages, signal, { credential })) raw += chunk;
       if (closed || controller.signal.aborted) return;
@@ -1183,22 +1187,22 @@ export function createInteractionBot(deps: InteractionBotDeps): InteractionBotAp
       const post = validation.post;
       // 生成期间门禁可能已过时（时间推进、达到上限、课间 / 结束），落库前复核。
       const after = now();
-      if (state.share + state.question >= botLimits.maxPostsPerMeeting) {
+      if (state.share + state.question >= limits.maxPostsPerMeeting) {
         log('bot_post_skipped', { meetingId, reason: 'limit' });
         return;
       }
-      if (state.lastPostAt && after - state.lastPostAt < botLimits.postMinIntervalMs) {
+      if (state.lastPostAt && after - state.lastPostAt < limits.postMinIntervalMs) {
         outcome = 'retry';
         log('bot_post_skipped', { meetingId, reason: 'interval' });
         return;
       }
-      if (post.kind === 'share' && state.share >= botLimits.maxSharesPerMeeting) {
+      if (post.kind === 'share' && state.share >= limits.maxSharesPerMeeting) {
         outcome = 'retry';
         log('bot_post_skipped', { meetingId, reason: 'share_limit' });
         return;
       }
-      if (post.kind === 'question' && (state.question >= botLimits.maxQuestionsPerMeeting
-        || (state.lastQuestionAt && after - state.lastQuestionAt < botLimits.postQuestionMinIntervalMs))) {
+      if (post.kind === 'question' && (state.question >= limits.maxQuestionsPerMeeting
+        || (state.lastQuestionAt && after - state.lastQuestionAt < limits.postQuestionMinIntervalMs))) {
         outcome = 'retry';
         log('bot_post_skipped', { meetingId, reason: 'question_limit' });
         return;
@@ -1243,20 +1247,20 @@ export function createInteractionBot(deps: InteractionBotDeps): InteractionBotAp
   async function maybePost(meetingId: string, state: PostState) {
     if (closed || !readCaptions || state.deciding) return;
     if ((meetingWork.get(meetingId) ?? 0) > 0) return;
-    if (runningPosts >= botLimits.concurrency) return;
+    if (runningPosts >= limits.concurrency) return;
     const current = phaseOf(meetingId);
     if (!current || current.phase !== 'running') return;
     const at = now();
-    if (!state.firstSeenAt || at - state.firstSeenAt < botLimits.postFirstDelayMs) return;
-    if (state.share + state.question >= botLimits.maxPostsPerMeeting) return;
-    if (state.newChars < botLimits.postMinNewChars) return;
-    if (state.lastDecisionAt && at - state.lastDecisionAt < botLimits.postDecisionMinIntervalMs) return;
-    if (state.lastPostAt && at - state.lastPostAt < botLimits.postMinIntervalMs) return;
-    if (state.lastOtherAt && at - state.lastOtherAt < botLimits.postCooldownAfterOtherMs) return;
+    if (!state.firstSeenAt || at - state.firstSeenAt < limits.postFirstDelayMs) return;
+    if (state.share + state.question >= limits.maxPostsPerMeeting) return;
+    if (state.newChars < limits.postMinNewChars) return;
+    if (state.lastDecisionAt && at - state.lastDecisionAt < limits.postDecisionMinIntervalMs) return;
+    if (state.lastPostAt && at - state.lastPostAt < limits.postMinIntervalMs) return;
+    if (state.lastOtherAt && at - state.lastOtherAt < limits.postCooldownAfterOtherMs) return;
     const allowedKinds: Array<'share' | 'question'> = [];
-    if (state.share < botLimits.maxSharesPerMeeting) allowedKinds.push('share');
-    if (state.question < botLimits.maxQuestionsPerMeeting
-      && (!state.lastQuestionAt || at - state.lastQuestionAt >= botLimits.postQuestionMinIntervalMs)) {
+    if (state.share < limits.maxSharesPerMeeting) allowedKinds.push('share');
+    if (state.question < limits.maxQuestionsPerMeeting
+      && (!state.lastQuestionAt || at - state.lastQuestionAt >= limits.postQuestionMinIntervalMs)) {
       allowedKinds.push('question');
     }
     if (!allowedKinds.length) return;
@@ -1318,10 +1322,10 @@ export function createInteractionBot(deps: InteractionBotDeps): InteractionBotAp
       if (phaseOf(meetingId)?.phase !== 'running') return;
       if ((!isQuestionIntent(resolved.text) && !isAssistantRequest(resolved.text)) || isReflectionHidden(resolved.text)) return;
       if (store.hasBotReply(meetingId, resolved.id) && !canRetryFailedReply(meetingId, resolved.id)) return;
-      if (store.botReplyCount(meetingId) >= botLimits.maxRepliesPerMeeting) return;
+      if (store.botReplyCount(meetingId) >= limits.maxRepliesPerMeeting) return;
       const key = `${meetingId}:${resolved.id}`;
       if (pending.has(key)) return;
-      if (pending.size >= botLimits.maxPending) { log('bot_queue_full', { meetingId }); return; }
+      if (pending.size >= limits.maxPending) { log('bot_queue_full', { meetingId }); return; }
       pending.add(key);
       queue.push({ meetingId, question: resolved });
       pump();

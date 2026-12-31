@@ -26,6 +26,7 @@ const shapes = {
   'eye-off': <><path d="M3 3l18 18M10.6 6.2A10.8 10.8 0 0 1 12 6c6.4 0 10 6 10 6a17 17 0 0 1-3.2 3.8M6.5 7.7C3.8 9.5 2 12 2 12s3.6 6 10 6c1.3 0 2.5-.3 3.6-.7"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></>,
   logout: <><path d="M10 4H5v16h5"/><path d="m14 8 4 4-4 4m4-4H9"/></>,
   trash: <><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6m4-6v6"/></>,
+  user: <><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></>,
 };
 
 export type IconName = keyof typeof shapes;

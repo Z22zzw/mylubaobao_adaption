@@ -10,6 +10,7 @@ import { createRealtimeHub } from '../realtime/realtime-hub.ts';
 import {
   participantAdminJs, participantAvatar, participantCaptionsJs, participantClassworkJs, participantCourseJs, participantCss,
   participantFont, participantFontsCss, participantHtml, participantJs, participantLearnerJs,
+  participantStudyCourseJs,
 } from './participant-page.ts';
 
 export type Participant = {
@@ -193,8 +194,8 @@ export function protectParticipantReply(reply: FastifyReply, allowSameOriginMedi
   const mediaSource = allowSameOriginMedia ? "'self'" : 'blob:';
   reply.header('Cache-Control', 'no-store').header('X-Content-Type-Options', 'nosniff')
     .header('Referrer-Policy', 'no-referrer')
-    // 头像与字体同源：img-src 放行 'self'，其余图片（课件/背景）仍可用 blob:。
-    .header('Content-Security-Policy', `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' blob:; media-src ${mediaSource}; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`);
+    // 头像与字体同源：img-src 放行 'self'，其余图片（课件/背景）仍可用 blob:；PPT 内嵌图片为 data:。
+    .header('Content-Security-Policy', `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' blob: data:; media-src ${mediaSource}; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`);
 }
 
 export function participantError(error: unknown, reply: FastifyReply) {
@@ -215,6 +216,7 @@ export function registerParticipantPage(app: FastifyInstance, scope: 'lan' | 'pu
   app.get('/participant-captions.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantCaptionsJs));
   app.get('/participant-learner.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantLearnerJs));
   app.get('/participant-course.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantCourseJs));
+  app.get('/participant-study-course.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantStudyCourseJs));
   app.get('/participant-admin.js', (_request, reply) => reply.type('text/javascript; charset=utf-8').send(participantAdminJs));
   app.get('/fonts/fonts.css', (_request, reply) => reply.type('text/css; charset=utf-8')
     .header('Cache-Control', 'public, max-age=86400').send(participantFontsCss));
@@ -349,6 +351,40 @@ export function createParticipantCore(store: Store, readInvitation: () => Partic
       /** 手机实时字幕快照（开启字幕模块时提供），随长轮询一并下发。 */
       realtimeCaptions?: () => { revision: number; partial: string | null; final: string | null } | null;
     }) {
+      const links = new Map<string, { token: string; expires: number; meetingId: string }>();
+      const failures = new Map<string, { count: number; until: number }>();
+      app.post('/api/participant/device-code', request => {
+        const current = invitation();
+        const participant = identity(request, current);
+        if (!participant.studentId) throw new InteractionError(403, 'STUDENT_REQUIRED', '请先选择本人。');
+        for (const [code, value] of links) if (value.expires < now()) links.delete(code);
+        if (links.size >= 100) throw new InteractionError(429, 'DEVICE_LINK_BUSY', '请稍后再试。');
+        const code = randomBytes(6).toString('hex').toUpperCase();
+        const token = randomBytes(24).toString('base64url');
+        current.identities.set(digest(token), participant);
+        digests.set(participant, digest(token));
+        persist(participant);
+        links.set(code, { token, expires: now() + 120_000, meetingId: current.meetingId });
+        return { code, expiresIn: 120 };
+      });
+      app.post('/api/participant/device-link', request => {
+        const current = invitation();
+        const { code, invite } = readFields(request.body, ['code', 'invite']);
+        const source = request.ip || 'unknown';
+        const attempt = failures.get(source);
+        if (attempt && attempt.until > now() && attempt.count >= 5)
+          throw new InteractionError(429, 'DEVICE_LINK_LIMIT', '尝试过多，请两分钟后再试。');
+        const value = typeof code === 'string' ? links.get(code.toUpperCase()) : undefined;
+        if (!value || value.expires < now() || value.meetingId !== current.meetingId ||
+          typeof invite !== 'string' || invite !== current.secret.toString('ascii')) {
+          if (failures.size > 1000) for (const [ip, item] of failures) if (item.until < now()) failures.delete(ip);
+          failures.set(source, { count: (attempt && attempt.until > now() ? attempt.count : 0) + 1, until: now() + 120_000 });
+          throw new InteractionError(400, 'DEVICE_LINK_INVALID', '关联码无效或已过期。');
+        }
+        links.delete(String(code).toUpperCase());
+        failures.delete(source);
+        return { token: value.token, meeting: store.publicMeeting(current.meetingId) };
+      });
       app.post('/api/participant/join', request => join(request, capacityMessage));
       const hub = createRealtimeHub();
       let lastSignature: string | null = null;

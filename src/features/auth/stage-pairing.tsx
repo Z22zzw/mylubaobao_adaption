@@ -53,7 +53,9 @@ export function StagePairing({ notice = '', onBack, onSwitchAccount, onEntered }
   const [busy, setBusy] = useState(false);
   const [resuming, setResuming] = useState(() => initial.length !== codeLength && readResume() !== '');
   const [error, setError] = useState('');
+  const [done, setDone] = useState(false);
   const autoTried = useRef(false);
+  const codeRef = useRef<HTMLInputElement | null>(null);
 
   async function resume(token: string) {
     try {
@@ -76,6 +78,7 @@ export function StagePairing({ notice = '', onBack, onSwitchAccount, onEntered }
     if (busy) return;
     if (code.length !== codeLength) {
       setError('请输入 6 位配对码。');
+      codeRef.current?.focus();
       return;
     }
     setBusy(true);
@@ -89,10 +92,15 @@ export function StagePairing({ notice = '', onBack, onSwitchAccount, onEntered }
       if (!response.ok) {
         const data = await response.json().catch(() => ({})) as { message?: string };
         setError(data.message || '配对码不正确或已失效。');
+        codeRef.current?.focus();
+        codeRef.current?.select();
         return;
       }
       const data = await response.json().catch(() => ({})) as { token?: string };
       if (data.token) saveResume(data.token);
+      // 成功后按钮先短暂显示「已进入」再切页，避免瞬间闪跳。
+      setDone(true);
+      await new Promise(resolve => window.setTimeout(resolve, 160));
       await enterStage(onEntered);
     } catch {
       setError('网络异常，请重试。');
@@ -130,7 +138,7 @@ export function StagePairing({ notice = '', onBack, onSwitchAccount, onEntered }
 
   return (
     <main className="admin-login" aria-label="登录讲台">
-      <form className="admin-login-card" onSubmit={event => void submit(event)}>
+      <form className="admin-login-card" noValidate onSubmit={event => void submit(event)}>
         {onBack && <button type="button" className="admin-login-back" onClick={onBack}>返回身份选择</button>}
         <div className="admin-login-mark"><Icon name="screen" /></div>
         <div className="admin-login-title">
@@ -141,16 +149,29 @@ export function StagePairing({ notice = '', onBack, onSwitchAccount, onEntered }
         <div className="admin-login-fields">
           <label className="admin-login-field" htmlFor="stage-pair-code">
             <span>配对码</span>
-            <input id="stage-pair-code" className="field stage-pair-input" type="text" value={code}
-              onChange={event => setCode(cleanCode(event.target.value))}
-              inputMode="text" autoComplete="off" autoCapitalize="characters" spellCheck={false}
-              maxLength={codeLength} placeholder="6 位配对码" aria-invalid={error ? true : undefined}
-              aria-describedby={error ? 'stage-pair-error' : undefined} required autoFocus />
+            <div className="stage-pair-box">
+              <span className="stage-pair-cells" aria-hidden="true">
+                {Array.from({ length: codeLength }, (_, index) => (
+                  <span
+                    key={index}
+                    className={`stage-pair-cell${index < code.length ? ' is-filled' : ''}${index === Math.min(code.length, codeLength - 1) ? ' is-focus' : ''}`}
+                  >{code[index] ?? ''}</span>
+                ))}
+              </span>
+              <input ref={codeRef} id="stage-pair-code" className="field stage-pair-input" type="text" value={code}
+                onChange={event => setCode(cleanCode(event.target.value))}
+                onClick={event => { const input = event.currentTarget; input.setSelectionRange(input.value.length, input.value.length); }}
+                onFocus={event => { const input = event.currentTarget; input.setSelectionRange(input.value.length, input.value.length); }}
+                inputMode="text" autoComplete="off" autoCapitalize="characters" spellCheck={false}
+                maxLength={codeLength} placeholder="6 位配对码" aria-invalid={error ? true : undefined}
+                aria-describedby={error ? 'stage-pair-error' : undefined} required autoFocus />
+            </div>
           </label>
         </div>
         {error && <p className="admin-login-error" id="stage-pair-error" role="alert">{error}</p>}
-        <button className="btn primary admin-login-submit" type="submit" disabled={busy || code.length !== codeLength}>
-          {busy ? '正在验证…' : '进入讲台'}
+        <button className={`btn primary admin-login-submit${done ? ' is-done' : ''}`} type="submit" disabled={busy} aria-busy={busy}>
+          {busy && !done && <span className="admin-login-spinner" aria-hidden="true" />}
+          {done ? '已进入' : busy ? '正在验证…' : '进入讲台'}
         </button>
         <p className="admin-login-hint muted">配对码只开放讲台放映，不能进入控台、档案库与设置。本机配对一次后自动记住，换场或重开直接进入；换码、撤销配对或退出登录后失效。</p>
         {onSwitchAccount && (

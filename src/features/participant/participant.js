@@ -3,6 +3,7 @@ import { setupClasswork } from './participant-classwork.js';
 import { setupCaptions } from './participant-captions.js';
 import { setupCourse } from './participant-course.js';
 import { setupLearner } from './participant-learner.js';
+import { setupStudyCourse } from './participant-study-course.js';
 
 // 参会身份与互动码分开存：邀请码可能因入口重建/换地址而轮换，但同一场会议的 token 仍然有效。
 // 把它固定存一份，刷新、断线重进、甚至重新扫码后都能回到同一身份，不必重复认证。
@@ -156,6 +157,20 @@ const learnerEntryEl = document.getElementById('learner-open');
 const adminEntryEl = document.getElementById('admin-open');
 const classEmptyEl = document.getElementById('class-empty');
 const tabButtons = [...document.querySelectorAll('.tab-btn')];
+// 电脑端（≥1024px）外壳：左栏身份卡与右栏速览（.desk-only，手机端隐藏、不参与布局）。
+const deskMe = document.getElementById('desk-me');
+const deskMeAvatar = document.getElementById('desk-me-avatar');
+const deskMeName = document.getElementById('desk-me-name');
+const deskMeNote = document.getElementById('desk-me-note');
+const deskOverview = document.getElementById('desk-overview');
+const deskOvLive = document.getElementById('desk-ov-live');
+const deskOvLiveTime = document.getElementById('desk-ov-live-time');
+const deskOvLiveBadge = document.getElementById('desk-ov-live-badge');
+const deskOvClasswork = document.getElementById('desk-ov-classwork');
+const deskOvClassworkBadge = document.getElementById('desk-ov-classwork-badge');
+const deskOvMinutesItem = document.getElementById('desk-ov-minutes-item');
+const deskOvMine = document.getElementById('desk-ov-mine');
+const deskClassworkBadge = document.getElementById('classwork-open-badge');
 const tabPanels = {
   live: document.getElementById('tab-live'),
   minutes: document.getElementById('tab-minutes'),
@@ -374,6 +389,10 @@ const tabs = ['live', 'minutes', 'class', 'mine'];
 let activeTab = 'live';
 // 现场房间（全屏二级页）开关与首页未读数：房间独立于 Tab 壳，返回键用 history 状态承接。
 let roomOpen = false;
+// 电脑布局（≥1024px）：左栏常驻讲台课件镜像，右栏「现场」直接承载现场房间（不隐藏首页壳与 Tab 栏）。
+const desktopQuery = matchMedia('(min-width: 1024px)');
+let desktop = desktopQuery.matches;
+document.body.dataset.layout = desktop ? 'desktop' : 'mobile';
 let homeUnread = 0;
 let feedFilter = 'latest';
 let liveData = null;
@@ -1877,6 +1896,44 @@ identityDialog.addEventListener('click', event => {
   if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closeIdentity();
 });
 
+/** 电脑端外壳镜像：左栏身份卡 + 右栏速览，全部取自现有面板与状态，不新增数据源。 */
+function renderDeskChrome() {
+  if (!deskMe) return;
+  const selfAvatar = { name: profile?.name || '', asset: boundStudent?.avatar };
+  paintAvatar(deskMeAvatar, selfAvatar);
+  if (deskMeName) deskMeName.textContent = profile?.name?.trim() || (boundStudent ? '已确认身份' : '未确认身份');
+  if (deskMeNote) {
+    deskMeNote.textContent = boundStudent?.className
+      ? boundStudent.className
+      : (profile?.name?.trim() ? '已确认身份' : '选择身份后可参与互动');
+  }
+  if (deskOvLive && homeLiveSummary) deskOvLive.textContent = homeLiveSummary.textContent || '';
+  if (deskOvLiveTime && homeLiveTime) {
+    deskOvLiveTime.textContent = homeLiveTime.textContent || '';
+    const stamp = homeLiveTime.getAttribute('datetime');
+    if (stamp) deskOvLiveTime.dateTime = stamp; else deskOvLiveTime.removeAttribute('datetime');
+  }
+  if (deskOvLiveBadge && homeLiveUnread) {
+    deskOvLiveBadge.hidden = homeLiveUnread.hidden;
+    deskOvLiveBadge.textContent = homeLiveUnread.textContent || '';
+  }
+  const classworkAvailable = !!classworkEntryEl && !classworkEntryEl.hidden;
+  if (deskOvClasswork) {
+    deskOvClasswork.textContent = classworkAvailable ? '查看要求并提交本次作业' : '本场暂未开放课堂任务';
+  }
+  if (deskOvClassworkBadge) {
+    const pending = classworkAvailable && deskClassworkBadge && !deskClassworkBadge.hidden
+      ? deskClassworkBadge.textContent.trim() : '';
+    deskOvClassworkBadge.hidden = !pending;
+    if (pending) deskOvClassworkBadge.textContent = pending;
+  }
+  if (deskOvMinutesItem) deskOvMinutesItem.hidden = !minutesEnabled;
+  if (deskOvMine) {
+    const count = myMessages.filter(entry => entry && typeof entry.text === 'string' && entry.text.trim()).length;
+    deskOvMine.textContent = count + ' 条';
+  }
+}
+
 function render() {
   // 每个 Tab 一个页面标题；首页只在「现场」标题下给一行会议主题与主讲。
   const topic = typeof meeting?.topic === 'string' ? meeting.topic.trim() : '';
@@ -1919,6 +1976,7 @@ function render() {
   composers.forEach(updateComposer);
   updateRaiseUI();
   syncShell();
+  renderDeskChrome();
 }
 
 function showSendStatus({ status }, message, hideAfterMs = 0) {
@@ -1997,6 +2055,7 @@ function closeEntry(message = '会议已结束或互动入口已关闭。请向�
   closeClasswork();
   captions.revoke();
   course.revoke();
+  studyCourse.revoke();
   learner.revoke();
   frequentMainRequest?.abort();
   frequentMainRequest = null;
@@ -2011,7 +2070,7 @@ function closeEntry(message = '会议已结束或互动入口已关闭。请向�
   if (hotReflectionsEmpty) hotReflectionsEmpty.hidden = true;
   resetLiveAndBot();
   for (const composer of composers) showSendStatus(composer, '');
-  if (roomOpen) {
+  if (roomOpen && !desktop) {
     roomOpen = false;
     homeUnread = 0;
     syncRoom();
@@ -2147,6 +2206,7 @@ function captureBefore() {
     beforeAdmin: admin.version,
     beforeCaptionRevoke: captions.version,
     beforeCourseRevoke: course.version,
+    beforeStudyRevoke: studyCourse.version,
     beforeLearnerRevoke: learner.version,
   };
 }
@@ -2154,7 +2214,7 @@ function captureBefore() {
 /** 应用一份 /state（轮询或实时推送）返回的状态。 */
 function applyState(result, before) {
   const { beforeSend, beforeMinutesRevoke, beforeTranscriptRevoke, beforeFrequentRevoke,
-    beforeClasswork, beforeAdmin, beforeCaptionRevoke, beforeCourseRevoke, beforeLearnerRevoke } = before;
+    beforeClasswork, beforeAdmin, beforeCaptionRevoke, beforeCourseRevoke, beforeStudyRevoke, beforeLearnerRevoke } = before;
   if (connection === 'closed') return;
   if (!result.minutesSidebar) clearMinutesSidebar();
   if (!result.transcriptSidebar && !transcriptDrawer.trigger.hidden) transcriptDrawer.revoke();
@@ -2211,6 +2271,8 @@ function applyState(result, before) {
   void loadHotReflections();
   if (result.captionsEnabled === true && beforeCaptionRevoke === captions.version) captions.apply(true);
   if (beforeCourseRevoke === course.version) course.apply(result.course, result.videoPlayback, result.pdfPage, result.pdfPageRevision);
+  // 电脑端左栏：讲台当前课件只读镜像；手机端由 setupStudyCourse 自行忽略（不请求课件）。
+  if (beforeStudyRevoke === studyCourse.version) studyCourse.apply(result.stageCourse ?? null);
   gateIdentity(result);
   render();
 }
@@ -2608,6 +2670,9 @@ const course = setupCourse({
   request, closeEntry, refresh, RequestError, uuidPattern, connectionStatus,
   canRead: () => pageActive && connection === 'live' && token !== null && location.hash.slice(1) === invite,
 });
+const studyCourse = setupStudyCourse({
+  request, refresh, RequestError, uuidPattern,
+});
 const learner = setupLearner({
   setupSidebar, request, messageId, closeEntry, refresh,
   onPaused: pauseObserved, RequestError,
@@ -2629,6 +2694,7 @@ window.addEventListener('pagehide', () => {
   classwork.revoke(false);
   captions.revoke();
   course.revoke(false);
+  studyCourse.revoke();
   learner.suspend(false);
 });
 window.addEventListener('pageshow', event => {
@@ -2722,7 +2788,24 @@ function selectTab(name, { focusPanel = false } = {}) {
   if (name === 'mine') studentProfileDrawer.setActive(true);
   if (name === 'minutes' && transcriptActive) void loadTranscriptPage(0);
   if (focusPanel) tabPanels[name]?.focus({ preventScroll: true });
+  if (desktop) syncDesktopRoom(name);
   composers.forEach(updateComposer);
+}
+
+// 电脑布局下「现场」Tab 直接显示右栏现场房间：房间开合同步到当前 Tab，不写 history。
+function syncDesktopRoom(name) {
+  const next = name === 'live';
+  if (roomOpen === next) return;
+  roomOpen = next;
+  homeUnread = 0;
+  liveUnseenCount = 0;
+  if (liveUnseenBtn) liveUnseenBtn.hidden = true;
+  if (!next) {
+    if (questionComposer.input && document.activeElement === questionComposer.input) questionComposer.input.blur();
+  } else if (botState.enabled && botState.welcome && connection === 'live') {
+    void request('welcome/ack', {}, { method: 'POST' }).catch(() => {});
+  }
+  syncRoom();
 }
 
 function syncShell() {
@@ -2901,6 +2984,7 @@ function renderHomeLiveEntry() {
     homeLiveUnread.hidden = homeUnread === 0;
     homeLiveUnread.textContent = homeUnread > 99 ? '99+' : String(homeUnread);
   }
+  renderDeskChrome();
 }
 
 function dismissWelcome(ack) {
@@ -3440,7 +3524,7 @@ function syncViewportHeight() {
 }
 function syncRoom() {
   document.body.dataset.view = roomOpen ? 'room' : 'home';
-  if (homeShell) homeShell.hidden = roomOpen;
+  if (homeShell) homeShell.hidden = roomOpen && !desktop;
   if (roomView) {
     roomView.hidden = !roomOpen;
     roomView.classList.toggle('is-open', roomOpen);
@@ -3455,7 +3539,7 @@ function syncRoom() {
   }
 }
 function openRoom() {
-  if (roomOpen) return;
+  if (roomOpen || desktop) return;
   if (connection !== 'live' || !meeting) return;
   roomOpen = true;
   homeUnread = 0;
@@ -3475,7 +3559,7 @@ function openRoom() {
   if (roomTitle) roomTitle.focus({ preventScroll: true });
 }
 function closeRoom({ fromHistory = false } = {}) {
-  if (!roomOpen) return;
+  if (!roomOpen || desktop) return;
   roomOpen = false;
   liveUnseenCount = 0;
   if (liveUnseenBtn) liveUnseenBtn.hidden = true;
@@ -3489,15 +3573,38 @@ function closeRoom({ fromHistory = false } = {}) {
   }
 }
 window.addEventListener('popstate', () => {
-  if (!roomOpen) return;
+  if (desktop || !roomOpen) return;
   closeRoom({ fromHistory: true });
 });
 window.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || !roomOpen) return;
+  if (event.key !== 'Escape' || desktop || !roomOpen) return;
   if (document.querySelector('dialog[open]')) return;
   event.preventDefault();
   closeRoom();
 });
+
+// 断点切换：电脑布局左栏显示课件、现场常驻「现场」Tab；回到手机布局回到首页壳。
+function applyLayoutMode() {
+  const next = desktopQuery.matches;
+  if (next === desktop) return;
+  desktop = next;
+  document.body.dataset.layout = desktop ? 'desktop' : 'mobile';
+  if (desktop) {
+    const nextRoom = activeTab === 'live';
+    if (roomOpen && !nextRoom && questionComposer.input && document.activeElement === questionComposer.input) {
+      questionComposer.input.blur();
+    }
+    roomOpen = nextRoom;
+  } else {
+    roomOpen = false;
+    liveUnseenCount = 0;
+    if (liveUnseenBtn) liveUnseenBtn.hidden = true;
+  }
+  studyCourse.setDesktop(desktop);
+  syncRoom();
+  renderDeskChrome();
+}
+desktopQuery.addEventListener?.('change', applyLayoutMode);
 
 // ---- App 壳事件绑定 ----
 for (const button of tabButtons) {
@@ -3507,8 +3614,8 @@ for (const button of tabButtons) {
     const current = visible.indexOf(button);
     if (current < 0) return;
     let next = current;
-    if (event.key === 'ArrowRight') next = (current + 1) % visible.length;
-    else if (event.key === 'ArrowLeft') next = (current - 1 + visible.length) % visible.length;
+    if (event.key === 'ArrowRight' || (desktop && event.key === 'ArrowDown')) next = (current + 1) % visible.length;
+    else if (event.key === 'ArrowLeft' || (desktop && event.key === 'ArrowUp')) next = (current - 1 + visible.length) % visible.length;
     else if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = visible.length - 1;
     else return;
@@ -3519,6 +3626,20 @@ for (const button of tabButtons) {
 }
 if (studentProfileDrawer.trigger) {
   studentProfileDrawer.trigger.addEventListener('click', () => selectTab('mine'));
+}
+if (deskMe) deskMe.addEventListener('click', () => openIdentity(false));
+if (deskOverview) {
+  deskOverview.addEventListener('click', event => {
+    const trigger = event.target instanceof Element ? event.target.closest('[data-desk-go]') : null;
+    if (!trigger) return;
+    const go = trigger.dataset.deskGo;
+    if (go === 'classwork') {
+      if (classworkTrigger && !classworkTrigger.hidden) classworkTrigger.click();
+      else selectTab('class');
+    } else if (go === 'live' || go === 'minutes' || go === 'mine') {
+      selectTab(go);
+    }
+  });
 }
 if (homeLiveEntry) homeLiveEntry.addEventListener('click', openRoom);
 if (roomBack) roomBack.addEventListener('click', () => closeRoom());
@@ -3595,6 +3716,7 @@ for (const [button, show] of [[minutesTabBtn, false], [transcriptTabBtn, true]])
   });
 }
 
+renderDeskChrome();
 selectTab(activeTab);
 renderMinutesMode();
 syncViewportHeight();

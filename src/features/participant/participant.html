@@ -12,6 +12,19 @@
 <body>
   <img id="meeting-background" class="participant-background" alt="" aria-hidden="true" draggable="false" hidden>
 
+  <!-- 电脑端（≥1024px）左栏：讲台当前课件的只读镜像；手机端不显示，也不请求课件 -->
+  <aside id="study-pane" class="study-pane desk-only" aria-label="讲台课件">
+    <header class="study-head">
+      <h2 id="study-title" class="study-title">讲台课件</h2>
+      <span id="study-page" class="study-page" hidden></span>
+    </header>
+    <div id="study-stage" class="study-stage"></div>
+    <div id="study-message" class="study-message" role="status">
+      <p id="study-message-text" class="study-message-text">讲台暂未展示课件</p>
+      <button id="study-retry" class="study-retry" type="button" hidden>重试</button>
+    </div>
+  </aside>
+
   <div class="app-shell" id="home-shell">
     <span id="connection-status" class="sr-only" role="status" tabindex="-1">正在加入会议…</span>
     <p id="storage-status" class="storage-status" role="status" hidden>本机存储不可用，身份和草稿可能无法保留。</p>
@@ -173,6 +186,12 @@
 
     <!-- 底部 Tab 栏（仅首页壳） -->
     <nav class="tabbar" id="tabbar" role="tablist" aria-label="主要导航">
+      <div class="rail-brand desk-only" aria-hidden="true">
+        <span class="rail-logo">
+          <svg viewBox="0 0 24 24" focusable="false"><path d="M5.2 8A3.4 3.4 0 0 1 8.6 4.6h6.8A3.4 3.4 0 0 1 18.8 8v4.6a3.4 3.4 0 0 1-3.4 3.4h-4L7.4 18.4c-.5.4-1.2 0-1.2-.6v-2.1a3.4 3.4 0 0 1-1-2.4V8Z" fill="currentColor"/><circle cx="9.6" cy="10.2" r="1.05" fill="#fff"/><circle cx="14.4" cy="10.2" r="1.05" fill="#fff"/></svg>
+        </span>
+        <span class="rail-brand-copy"><b>课堂互动</b><span>mylubaobao</span></span>
+      </div>
       <button class="tab-btn" id="tab-live-btn" role="tab" aria-selected="true" aria-controls="tab-live" data-tab="live" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.2a.5.5 0 0 1-.8-.4V16A2.5 2.5 0 0 1 4 13.5v-7Z"/></svg>
         <span>现场</span>
@@ -190,6 +209,11 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8.2" r="3.4"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg>
         <span>我的</span>
       </button>
+      <button type="button" class="rail-me desk-only" id="desk-me" aria-label="切换我的身份">
+        <span id="desk-me-avatar" class="desk-me-avatar" aria-hidden="true"></span>
+        <span class="desk-me-copy"><b id="desk-me-name">未确认身份</b><span id="desk-me-note">选择身份后可参与提问与互动</span></span>
+        <svg class="desk-me-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg>
+      </button>
     </nav>
   </div>
 
@@ -199,7 +223,11 @@
       <button id="room-back" class="room-back" type="button" aria-label="返回首页">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
       </button>
-      <h1 id="room-title" class="room-title" tabindex="-1">现场互动</h1>
+      <span class="room-bot desk-only" aria-hidden="true"><img src="/avatars/bot-128.webp" alt="" width="104" height="104" draggable="false"></span>
+      <div class="room-bar-copy">
+        <span class="room-bot-label desk-only" aria-hidden="true">鲁宝宝</span>
+        <h1 id="room-title" class="room-title" tabindex="-1">现场互动</h1>
+      </div>
       <p id="room-raise-bar" class="room-raise-bar" role="status" hidden></p>
     </header>
     <p id="live-banner" class="live-banner" role="status" hidden></p>
@@ -249,6 +277,39 @@
       </div>
     </form>
   </section>
+
+  <!-- 电脑端右栏（≥1024px 显示）：本场速览，仅复用现有面板状态，手机端不渲染 -->
+  <aside id="desk-overview" class="desk-overview desk-only" aria-label="本场速览">
+    <header class="desk-ov-head"><h2>本场速览</h2></header>
+    <ul class="desk-ov-list" role="list">
+      <li>
+        <button type="button" class="desk-ov-item" data-desk-go="live">
+          <span class="desk-ov-icon desk-ov-icon--bot" aria-hidden="true"><img src="/avatars/bot-128.webp" alt="" width="72" height="72"></span>
+          <span class="desk-ov-copy"><b>现场互动</b><span id="desk-ov-live">还没有互动，进来说第一句</span></span>
+          <span class="desk-ov-side"><span id="desk-ov-live-badge" class="desk-ov-badge" hidden></span><time id="desk-ov-live-time"></time></span>
+        </button>
+      </li>
+      <li>
+        <button type="button" class="desk-ov-item" data-desk-go="classwork">
+          <span class="desk-ov-icon desk-ov-icon--deep" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M5 4.5h14v15H5zM8.5 9h7M8.5 12.5h7M8.5 16h4"/></svg></span>
+          <span class="desk-ov-copy"><b>随堂作业</b><span id="desk-ov-classwork">查看要求并提交本次作业</span></span>
+          <span class="desk-ov-side"><span id="desk-ov-classwork-badge" class="desk-ov-badge" hidden></span></span>
+        </button>
+      </li>
+      <li id="desk-ov-minutes-item">
+        <button type="button" class="desk-ov-item" data-desk-go="minutes">
+          <span class="desk-ov-icon desk-ov-icon--soft" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20V4a.5.5 0 0 1 .5-.5Z"/><path d="M14 3.5V8h4M10 12h6M10 15.5h6"/></svg></span>
+          <span class="desk-ov-copy"><b>课堂纪要</b><span id="desk-ov-minutes">查看课堂纪要与总结</span></span>
+        </button>
+      </li>
+      <li>
+        <button type="button" class="desk-ov-item" data-desk-go="mine">
+          <span class="desk-ov-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="12" cy="8.2" r="3.4"/><path d="M5.2 19.4c.7-3.2 3.5-5.1 6.8-5.1s6.1 1.9 6.8 5.1"/></svg></span>
+          <span class="desk-ov-copy"><b>我的发言</b><span id="desk-ov-mine">0 条</span></span>
+        </button>
+      </li>
+    </ul>
+  </aside>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 

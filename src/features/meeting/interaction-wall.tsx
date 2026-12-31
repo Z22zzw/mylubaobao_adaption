@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react';
 import type { MeetingPhase } from '../../contracts/meeting.ts';
 import { SpeakerAvatar } from '../../components/ui/speaker-avatar.tsx';
 import { useInteractionDisplay, type InteractionDisplayState, type WallEntry } from './use-interaction-display.ts';
 import { useWallStream } from './use-wall-stream.ts';
+import { useChatStream } from './use-chat-stream.ts';
 import './interaction-wall.css';
 
 export type InteractionWallMode = 'page' | 'window' | 'tight';
@@ -118,21 +120,77 @@ function ErrorBox({ error, onRetry, interactive, inline = false }: {
   );
 }
 
+/** 学生端同一窗口：鲁宝宝通常在 10 秒内给出回复，超时不再显示「正在想…」。 */
+const AWAITING_MS = 10_000;
+
+/**
+ * 最新一条学生提问还没等到鲁宝宝回复时返回该条（仅在鲁宝宝已启用、本场已有鲁宝宝发言时判断），
+ * 用于在消息流末尾显示「正在想…」气泡；已回复、已超时或最后一条不是提问时返回 null。
+ */
+function awaitingQuestion(feed: WallEntry[], now: number): WallEntry | null {
+  let botActive = false;
+  const answered = new Set<string>();
+  for (const item of feed) {
+    if (!item.bot) continue;
+    botActive = true;
+    if (item.questionId) answered.add(item.questionId);
+  }
+  if (!botActive) return null;
+  for (let index = feed.length - 1; index >= 0; index -= 1) {
+    const item = feed[index]!;
+    if (item.bot) continue;
+    if (item.kind !== 'question' || answered.has(item.id)) return null;
+    return now - item.createdAt < AWAITING_MS ? item : null;
+  }
+  return null;
+}
+
+/** 鲁宝宝回复生成中的临时行：与鲁宝宝普通发言同壳（头像 + 姓名胶囊），正文位显示三点脉动。 */
+function TypingRow() {
+  return (
+    <li className="wall-row wall-row-bot wall-row-typing is-enter" aria-label="鲁宝宝正在想">
+      <div className="wall-meta">
+        <SpeakerAvatar name="鲁宝宝" kind="bot" className="wall-avatar" />
+        <span className="wall-name wall-name-bot">鲁宝宝</span>
+      </div>
+      <div className="wall-typing-line">
+        <span className="wall-typing-dots" aria-hidden="true"><i /><i /><i /></span>
+        <span>正在想…</span>
+      </div>
+    </li>
+  );
+}
+
 /**
  * 现场互动 = 一个聊天框：提问、心得与鲁宝宝的欢迎/回答按时间合成同一条消息流，
- * 不再拆成「高频问题 / 现场心得 / 鲁宝宝」分区；内容按整条消息自动流式滚动（不省略、不裁半行）。
- * - page / window：完整聊天流（最近 120 条），最新消息从第一屏播完停在最新；
+ * 不再拆成「高频问题 / 现场心得 / 鲁宝宝」分区；内容按整条消息流式滚动（不省略、不裁半行）。
+ * - page / window：完整聊天流（最近 120 条），原生滚动区连续累积；新消息追加在底部并自动跟随，
+ *   短内容平滑滚到底，长回复 / 积压按阅读速度匀速滚完再停底；用户上翻时暂停跟随并提示「N 条新消息」；
  * - tight：标准方案右侧整卡只露最近 2 条，其余汇总到总数。
  */
 function ChatStream({ state, interactive, mode }: {
   state: InteractionDisplayState; interactive: boolean; mode: InteractionWallMode;
 }) {
   const { loaded, error, retry, fresh, chatFeed, chatTotal } = state;
-  const stream = useWallStream<HTMLOListElement>({
+  const active = loaded && chatTotal > 0;
+  const stream = useChatStream({
+    ids: chatFeed.map(item => item.id).join('|'),
     signature: `${loaded}:${mode}:${chatFeed.map(item => `${item.id}:${item.text.length}`).join('|')}`,
-    bodySelector: '.wall-row-text',
-    enabled: mode !== 'tight',
+    enabled: mode !== 'tight' && active,
   });
+
+  // 鲁宝宝「正在想…」：超时窗口到点后触发一次重渲染，让提示按 10 秒窗口自然消失。
+  const [typingTick, setTypingTick] = useState(0);
+  const awaiting = mode === 'tight' ? null : awaitingQuestion(chatFeed, Date.now());
+  const awaitingId = awaiting?.id ?? '';
+  const awaitingAt = awaiting?.createdAt ?? 0;
+  useEffect(() => {
+    if (!awaitingId) return;
+    const remaining = awaitingAt + AWAITING_MS - Date.now();
+    if (remaining <= 0) return;
+    const timer = window.setTimeout(() => setTypingTick(tick => tick + 1), remaining + 50);
+    return () => window.clearTimeout(timer);
+  }, [awaitingId, awaitingAt, typingTick]);
 
   if (!loaded && !error) return <div className="wall-state" role="status"><p>正在读取现场互动…</p></div>;
   if (!loaded && error) return <ErrorBox error={error} onRetry={retry} interactive={interactive} />;
@@ -150,13 +208,21 @@ function ChatStream({ state, interactive, mode }: {
         <div className="wall-state"><p className="wall-empty-title">还没有发言，手机扫码即可参与</p></div>
       )}
       {loaded && chatTotal > 0 && (
-        <div className={'wall-chat' + (mode === 'tight' ? ' wall-chat-tight' : '')} ref={stream.viewRef}>
-          <ol className="wall-chat-list" aria-label="现场互动消息流" ref={stream.trackRef} style={stream.style}>
-            {visible.map(item => (
-              <EntryRow key={item.id} item={item} variant={mode === 'tight' ? 'tight' : 'column'}
-                fresh={fresh.has(item.id)} clamped={mode === 'tight'} />
-            ))}
-          </ol>
+        <div className={'wall-chat' + (mode === 'tight' ? ' wall-chat-tight' : '')}>
+          <div className="wall-chat-scroll" ref={stream.scrollRef}>
+            <ol className="wall-chat-list" aria-label="现场互动消息流">
+              {visible.map(item => (
+                <EntryRow key={item.id} item={item} variant={mode === 'tight' ? 'tight' : 'column'}
+                  fresh={fresh.has(item.id)} clamped={mode === 'tight'} />
+              ))}
+              {awaiting && <TypingRow />}
+            </ol>
+          </div>
+          {stream.pending > 0 && (
+            <button type="button" className="wall-chat-new" onClick={stream.jumpToLatest}>
+              {stream.pending} 条新消息 ↓
+            </button>
+          )}
         </div>
       )}
       {mode === 'tight' && loaded && chatTotal > 0 && (

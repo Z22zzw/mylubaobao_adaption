@@ -287,17 +287,23 @@ test('single-meeting reply count stops new generations', async t => {
   // 旧设置里的关闭标记不再生效；默认参与并回复。
   store.setBotSettings(running.id, { enabled: false, replyEnabled: false });
   const { stream, calls } = fakeStream('好的，明白了');
-  const bot = createInteractionBot({ store, stream, readCredential: () => 'sk-test' });
+  // 默认上限已扩容到 200 / 120 / 8；这里注入小上限验证「单场上限仍会拦住新回复」的逻辑本身。
+  assert.equal(botLimits.maxRepliesPerMeeting, 200, '单场回复上限默认 200 条（百人同问）');
+  assert.equal(botLimits.maxPending, 120, '在途+排队上限默认 120');
+  assert.equal(botLimits.replyConcurrency, 8, '回复并发默认 8（真实并发由模型路由通道池兜底）');
+  const bot = createInteractionBot({
+    store, stream, readCredential: () => 'sk-test', limits: { ...botLimits, maxRepliesPerMeeting: 3, maxPending: 20 },
+  });
   t.after(() => bot.shutdown());
-  for (let index = 1; index <= 21; index += 1) {
+  for (let index = 1; index <= 4; index += 1) {
     const question = store.submit(running.id, 'p-one', `m-${index}`, `第 ${index} 个问题是什么？`, undefined, '张三');
     bot.onQuestionSubmitted(running.id, question);
-    // 队列上限 10：逐个等回复落库，确认第 21 条被单场 20 条上限拦住。
-    if (index <= 20) await waitFor(() => store.hasBotReply(running.id, question.id));
+    // 逐个等回复落库，确认第 4 条被单场上限拦住。
+    if (index <= 3) await waitFor(() => store.hasBotReply(running.id, question.id));
   }
   await new Promise(resolve => setTimeout(resolve, 30));
-  assert.equal(store.botReplyCount(running.id), 20, '单场最多 20 条学伴回复');
-  assert.equal(calls.length, 20);
+  assert.equal(store.botReplyCount(running.id), 3, '单场上限拦住后续回复');
+  assert.equal(calls.length, 3);
 });
 
 test('bot output cleaning strips markdown, labels and line breaks and caps length', () => {

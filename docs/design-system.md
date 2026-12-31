@@ -5,7 +5,7 @@
 ## 1. 原则
 
 - 黑白灰骨架 + 单一蓝色强调；蓝色只用于可点、已选、进行中；红色只用于删除与错误。
-- 无渐变、无多余边框、无 emoji 图标；图标使用统一线性图标集（`src/components/ui/icon.tsx`）。
+- 无渐变（仅入口页背景允许极淡的蓝色氛围光晕）、无多余边框、无 emoji 图标；图标使用统一线性图标集（`src/components/ui/icon.tsx`）。
 - 文字只用于内容、操作、必要状态和错误恢复；不写口号与无意义说明（Avoid unnecessary secondary labels and descriptions）。
 - 同一操作在控台、讲台、手机、语音中调用同一动作；共用组件只维护一份（`src/components/ui`、`src/components/layout`）。
 - 所有可点击控件都有结果或明确不可用原因；颜色不是状态的唯一表达。
@@ -85,3 +85,17 @@
 - 新样式优先复用语义令牌与现有类；不新建与旧别名重复的变量。
 - 硬编码色值仅允许出现在：`tokens.css` 的令牌定义、真实数据默认值（`layout.ts`/`layout-tools.ts`/`scheme-seeds.ts` 的画布默认色）、生成图像（二维码 SVG、PDF/Word 适配器绘制色）、登录页内联关键色（与令牌同值）。
 - 已清理的死类/死 keyframes 不再恢复；新增样式需有实际使用点。
+
+## 9. 入口页（2026-12-31 改版）
+
+- **范围**：`src/features/auth/identity-entry.tsx`（未登录首屏 + 加载骨架）、`lubao-pet.tsx`、`entry-backdrop.tsx`、`admin-login.tsx` / `stage-pairing.tsx` / `student-entry.tsx`（单卡表单），样式集中在 `admin-login.css`。
+- **首屏构图**：左右双栏整组居中（水平 + 垂直），组宽 `min(760px, 100% - 96px)`；左列鲁宝宝 `clamp(146px, 16.5vw, 200px)`，右列胶囊 `clamp(280px, 30vw, 340px)`，列间距 `clamp(32px, 4vw, 56px)`，两列垂直中心对齐。左上仅小字标（22px 蓝色圆角方标 + mylubaobao）。删除旧同心环、径向渐变与 `--entry-glow*` / `--entry-ring` 令牌。
+- **鲁宝宝宠物（`lubao-pet.tsx`）**：分层 SVG（阴影 / 身体 / 头 / 耳 / 兜帽 / 脸 / 腮红 / 眉 / 眼白 / 瞳孔组 / 眼睑 / 鼻 / 嘴 / 针织帽 + 顶球 + 罗纹），色板 `--pet-*` 定义在 `.entry`，固定不随主题反转。CSS 变量 `--hx/--hy`（头 translate ±6/5px + rotate ±7°）、`--px/--py`（瞳孔 ±3.5px）、`--blink`（眼睑闭合 + 眼组 scaleY）由 rAF + lerp 0.12 逐帧写入：鼠标归一化到 ±1 跟随；悬停/聚焦第 N 枚胶囊时按该胶囊 `gaze` 转头；离开窗口回正；空闲 2.8–6s 随机眨眼 150ms；身体呼吸 `scale 1 → 1.012` 4.6s。`prefers-reduced-motion` 下不启动 rAF，变量清零。
+- **身份胶囊**：三枚竖排、同宽，高 `--pill-h: clamp(52px, 6.4vh, 60px)`、间距 12px、`--r-full` 全圆角、白底 `--surface` + 1px `--line` + 轻投影；左侧 18px 单色线性图标（无方底色块）、16px/600 功能词、右端 36px 圆形箭头气泡（`--blue-soft` / `--blue-text`）。`sub` 以 `.sr-only` 放进按钮作为读屏补充描述，不再用 `title` 悬浮提示。
+- **状态**：悬停 / `focus-visible` → 整枚 `--blue` 反白、上浮 2px、箭头气泡反色并右移 2px，其余两枚降为 55% 透明度；按下 `scale(.97)`；焦点环 2px `--blue` offset 3px；返回恢复焦点时 `is-restored` 1.6s 淡出蓝环。
+- **引导箭头**：`.entry-guide` 绝对定位于胶囊列左侧（宽 50px、高 = 胶囊高），手绘细曲线 + `marker-end` 箭头，`--target`（0/1/2）驱动 `translateY(calc(target × (pill-h + gap)))` 平滑滑向当前目标胶囊；`.entry-guide-float` ±3px / 2.8s 慢浮；无文字标签、`aria-hidden`。窄屏隐藏，改为宠物与胶囊之间的向下箭头 `.entry-guide-down`。
+- **动态背景（`entry-backdrop.tsx`）**：单 canvas，24px 点阵、`--t3` 35% 透明度、sin 漂移 ±5px；指针 100px 半径内点放大至 1.9× 并插值染 `--blue`；DPR ≤ 2；`visibilitychange` 暂停；`data-theme` MutationObserver 重取色；`prefers-reduced-motion` 只画静态一帧。
+- **骨架**：`EntryLoading` 复用同构布局（品牌标 + 动态点阵 + 宠物占位 + 3 条胶囊占位脉冲），`main.tsx` 会话加载期间显示，避免布局跳动；学生页加载用两行 `.admin-login-skeleton` + `role="status"`。
+- **键盘与焦点**：Tab 进入胶囊组，↑↓ 循环移动，Home/End 首尾，Enter 进入；`main.tsx` 记录上次选择，返回首屏时自动聚焦该胶囊并高亮 1.6s；校验失败把焦点移回对应输入框。
+- **表单页**：卡片入场淡入 240ms；返回 `.admin-login-back` 的 `::before` 左箭头 hover 左移；表单 `noValidate`，提交按钮不预禁用（仅请求在途禁用 + spinner + `aria-busy`），点击后就地校验；错误 `.admin-login-error` 抖 220ms 且 `id` 与输入框 `aria-invalid` / `aria-describedby` 关联；密码可见按钮带 `aria-pressed`；成功后按钮短暂显示「已进入」160ms 再切页。
+- **窄屏 <768px**：上下堆叠居中（宠物 104px 在上、胶囊通栏 `min(320px, 100%)`、间距 24px、向下引导箭头）；320 / 375 / 414 / 768 / 1024 / 1440 实测无横向溢出。

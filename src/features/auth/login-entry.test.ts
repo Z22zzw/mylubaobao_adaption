@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -6,6 +6,34 @@ const main = readFileSync(new URL('../../app/main.tsx', import.meta.url), 'utf8'
 const identity = readFileSync(new URL('./identity-entry.tsx', import.meta.url), 'utf8');
 const login = readFileSync(new URL('./admin-login.tsx', import.meta.url), 'utf8');
 const pairing = readFileSync(new URL('./stage-pairing.tsx', import.meta.url), 'utf8');
+
+test('身份首屏：直接用项目自有鲁宝宝形象 + 单卡身份选择，无自造宠物与点阵背景', () => {
+  assert.match(identity, /\/avatars\/bot-128\.webp 1x, \/avatars\/bot-256\.webp 2x/, '鲁宝宝专属形象使用契约内的 128 / 256 两档资源');
+  assert.match(identity, /srcSet=\{mascotSrcSet\}/);
+  assert.ok(!identity.includes('LubaoPet') && !identity.includes('EntryBackdrop'), '不再使用自造 SVG 宠物与点阵背景');
+  assert.ok(!identity.includes('entry-keys'), '底部不再有上下回车提示');
+  assert.match(identity, /title: '管理人员'[\s\S]*?title: '主讲人'[\s\S]*?title: '学生'/);
+  assert.ok(!existsSync(new URL('./lubao-pet.tsx', import.meta.url)), '自造 SVG 宠物组件已删除');
+  assert.ok(!existsSync(new URL('./entry-backdrop.tsx', import.meta.url)), '点阵背景组件已删除');
+  const css = readFileSync(new URL('./admin-login.css', import.meta.url), 'utf8');
+  assert.match(css, /\.entry-stage \{[^}]*flex-direction: column/);
+  assert.match(css, /\.entry-card \{/);
+  assert.match(css, /\.entry-option \{/);
+  assert.match(css, /@keyframes entry-mascot-float/);
+  assert.ok(!css.includes('--pet-'), '自造宠物色板已移除');
+  assert.ok(!css.includes('entry-backdrop'), '点阵背景样式已移除');
+  assert.ok(!css.includes('entry-guide'), '引导箭头样式已移除');
+});
+
+test('入口页 UX：表单不预禁用提交、错误与输入框关联、返回恢复焦点', () => {
+  assert.ok(!pairing.includes('disabled={busy || code.length !== codeLength}'), '配对码页不在提交前预禁用按钮');
+  assert.match(pairing, /aria-describedby=\{error \? 'stage-pair-error' : undefined\}/);
+  assert.match(login, /aria-pressed=\{visible\}/);
+  assert.match(login, /aria-describedby=\{error \? errorId : undefined\}/);
+  assert.match(main, /const lastChoice = useRef<EntryIdentity \| null>\(null\)/);
+  assert.match(main, /restoreFocus=\{lastChoice\.current\}/);
+  assert.match(main, /if \(!session\) return <EntryLoading \/>/);
+});
 
 test('登录入口：首屏先选身份，配对链接直达讲台，管理人员与主讲人分流', () => {
   assert.match(identity, /title: '管理人员'[\s\S]*?title: '主讲人'/);
@@ -18,7 +46,7 @@ test('登录入口：首屏先选身份，配对链接直达讲台，管理人�
   assert.match(main, /useState\(false\)/, '本次进入默认未选定身份，已登录也必须先经过身份选择');
   assert.match(main, /if \(session\.authenticated && entered\) \{\s*return <App role=/,
     '身份选择只在本次已选身份后进入应用，Cookie 有效也不再自动跳过');
-  assert.match(main, /const chooseIdentity = \(id: 'staff' \| 'speaker'\) => \{[\s\S]*?role === 'admin' \|\| role === 'staff'[\s\S]*?role === 'stage' \|\| role === 'speaker'/,
+  assert.match(main, /const chooseIdentity = \(id: 'staff' \| 'speaker' \| 'student'\) => \{[\s\S]*?role === 'admin' \|\| role === 'staff'[\s\S]*?role === 'stage' \|\| role === 'speaker'/,
     '身份匹配已有会话直接进入，不匹配则显示对应登录 / 配对码页');
   assert.match(main, /url\.searchParams\.delete\('pair'\)/, '离开配对码页时清掉地址里的配对码');
 });

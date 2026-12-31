@@ -1,8 +1,9 @@
+import { StudentEntry } from '../features/auth/student-entry.tsx';
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app.tsx';
 import { AdminLogin, type AdminSession } from '../features/auth/admin-login.tsx';
-import { IdentityEntry } from '../features/auth/identity-entry.tsx';
+import { EntryLoading, IdentityEntry, type EntryIdentity } from '../features/auth/identity-entry.tsx';
 import { StagePairing, queryPairCode } from '../features/auth/stage-pairing.tsx';
 import '../styles/tokens.css';
 import '../styles/app.css';
@@ -18,7 +19,7 @@ window.fetch = async (input, init) => {
   return response;
 };
 
-type EntryMode = 'choose' | 'admin' | 'speaker' | 'stage';
+type EntryMode = 'choose' | 'admin' | 'speaker' | 'stage' | 'student';
 
 function roleOf(data: AdminSession) {
   if (!data.authenticated) return null;
@@ -37,6 +38,8 @@ function Root() {
   const [notice, setNotice] = useState('');
   const hadSession = useRef(false);
   const lastRole = useRef<ReturnType<typeof roleOf>>(null);
+  // 上次选择的身份：从登录 / 配对 / 学生页返回身份首屏时用于恢复焦点。
+  const lastChoice = useRef<EntryIdentity | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -87,7 +90,7 @@ function Root() {
       <button className="btn" type="button" onClick={() => { setFailed(false); window.location.reload(); }}>重试</button>
     </main>
   );
-  if (!session) return <p className="app-loading muted" role="status">正在读取登录状态…</p>;
+  if (!session) return <EntryLoading />;
 
   const clearPairParam = () => {
     const url = new URL(window.location.href);
@@ -121,8 +124,10 @@ function Root() {
     else window.location.reload();
   };
   // 选择身份：已有该身份的会话直接进入；否则显示对应登录 / 配对码页。
-  const chooseIdentity = (id: 'staff' | 'speaker') => {
+  const chooseIdentity = (id: 'staff' | 'speaker' | 'student') => {
+    lastChoice.current = id;
     setNotice('');
+    if (id === 'student') { setEntry('student'); return; }
     const role = session.authenticated ? roleOf(session) : null;
     if (id === 'staff' && (role === 'admin' || role === 'staff')) { setEntry('choose'); setEntered(true); return; }
     if (id === 'speaker' && (role === 'stage' || role === 'speaker')) { setEntry('choose'); setEntered(true); return; }
@@ -141,6 +146,7 @@ function Root() {
     return <App role={roleOf(session) ?? 'admin'} name={session.name} />;
   }
 
+  if (entry === 'student') return <StudentEntry onBack={backToChoose} />;
   if (entry === 'admin') return <AdminLogin session={session} onBack={backToChoose} onSuccess={enterAfterLogin} />;
   if (entry === 'speaker') {
     return <AdminLogin session={session} variant="speaker" backLabel="返回配对码页面"
@@ -149,7 +155,7 @@ function Root() {
   if (entry === 'stage') {
     return <StagePairing notice={notice} onBack={backToChoose} onSwitchAccount={useSpeakerAccount} onEntered={enterStage} />;
   }
-  return <IdentityEntry notice={notice} onSelect={chooseIdentity} />;
+  return <IdentityEntry notice={notice} restoreFocus={lastChoice.current} onSelect={chooseIdentity} />;
 }
 
 const root = document.getElementById('root');

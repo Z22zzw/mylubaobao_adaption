@@ -1,13 +1,16 @@
 // 本地开发唯一入口：只保留一个固定端口（PORT，默认 5173）。
 // Vite 在该端口提供页面；API 每次都从当前源码新启，监听系统分配的临时端口，
 // 通过 Vite 的 /api 代理访问。绝不复用已运行的 API 进程，避免旧代码污染。
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 const webPort = Number(process.env.PORT?.trim() || '5173');
 if (!Number.isInteger(webPort) || webPort < 1 || webPort > 65535) {
   throw new Error('本地预览端口必须是 1–65535 的整数。');
 }
 
+// Student PPT renderer is served by the participant listener as well as the main app.
+const build = spawnSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build'], { stdio: 'inherit' });
+if (build.status !== 0) process.exit(build.status ?? 1);
 const children = new Set();
 let closing = false;
 

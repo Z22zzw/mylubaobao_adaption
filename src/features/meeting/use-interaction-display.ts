@@ -44,7 +44,12 @@ export function useInteractionDisplay(meetingId: string) {
     const key = JSON.stringify(next);
     if (key !== signature.current) {
       signature.current = key;
-      const items = [...next.questions, ...next.reflections, ...(next.botMessages ?? [])];
+      // 聊天流与高频/心得分开启用上限（stream 可含未进前 8 / 心得展示上限的发言），新增识别并集覆盖聊天流，
+      // 否则只有高频/心得侧的条目会带入场动画、聊天流里后补的发言直接出现。
+      const items = [
+        ...next.questions, ...next.reflections, ...(next.botMessages ?? []),
+        ...(next.stream ?? []), ...(next.streamBotMessages ?? []),
+      ];
       const added = firstLoad.current ? [] : items.filter(item => !known.current.has(item.id)).map(item => item.id);
       for (const item of items) known.current.add(item.id);
       firstLoad.current = false;
